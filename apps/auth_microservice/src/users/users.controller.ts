@@ -9,7 +9,6 @@ import { UserEntity } from './entities/user.entity.js';
 export class UsersController {
     constructor(private readonly usersService: UsersService) { }
 
-    //create user
     @ApiOperation({ summary: "Create new user" })
     @ApiCreatedResponse({type: UserEntity , description: "User created"})
     @Post("create")
@@ -18,7 +17,6 @@ export class UsersController {
         return this.usersService.create(dto);
     }
 
-    //read all users
     @Get()
     @ApiOperation({ summary: "Get list of all users" })
     @ApiOkResponse({type: [UserEntity] , description: "Users list"})
@@ -26,7 +24,6 @@ export class UsersController {
         return this.usersService.findAll(dto?.take , dto?.skip);
     }
 
-    //read one user by id
     @Get(":id")
     @ApiOperation({ summary: "Get user by :ID" })
     @ApiOkResponse({ type: UserEntity, description: "User exists" })
@@ -35,7 +32,6 @@ export class UsersController {
         return this.usersService.findOne(id);
     }
 
-    //update user by id
     @Patch(":id")
     @ApiOperation({ summary: "Update user by :ID" })
     @ApiOkResponse({ type: UserEntity, description: "User updated" })
@@ -44,7 +40,6 @@ export class UsersController {
         return this.usersService.updateUser(id, dto);
     }
 
-    //delete user
     @Delete(":id")
     @ApiOperation({ summary: "Delete user by :ID" })
     @ApiOkResponse({ type: UserEntity, description: "User deleted" })
