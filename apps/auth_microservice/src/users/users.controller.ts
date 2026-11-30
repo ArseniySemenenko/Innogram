@@ -4,6 +4,7 @@ import { UsersService } from './users.service.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { ApiCreatedResponse, ApiOperation , ApiOkResponse, ApiNotFoundResponse } from '@nestjs/swagger';
 import { UserEntity } from './entities/user.entity.js';
+import { GetUsersDto } from './dto/get-users.dto.js';
 
 @Controller('users')
 export class UsersController {
@@ -20,8 +21,8 @@ export class UsersController {
     @Get()
     @ApiOperation({ summary: "Get list of all users" })
     @ApiOkResponse({type: [UserEntity] , description: "Users list"})
-    async findAll(@Body() dto?: { take: number, skip: number }) {
-        return this.usersService.findAll(dto?.take , dto?.skip);
+    async findAll(@Body() dto: GetUsersDto) {
+        return this.usersService.findAll(dto.take , dto.skip);
     }
 
     @Get(":id")
