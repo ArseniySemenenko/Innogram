@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsEmail,
   IsNotEmpty,
-  IsOptional,
+  ValidateIf,
   IsPhoneNumber,
   IsString,
   MinLength,
@@ -11,23 +11,29 @@ import { Transform } from "class-transformer";
 
 export class UpdateUserDto {
   @ApiPropertyOptional({ example: "Tomas Shelby", description: "User name" })
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
-  @IsOptional()
   @IsNotEmpty({ message: "Name cant be empty" })
   name?: string;
 
-  @ApiPropertyOptional({ example: "shelby123@mail.com", description: "User email" })
+  @ApiPropertyOptional({
+    example: "shelby123@mail.com",
+    description: "User email",
+  })
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsEmail({}, { message: "Wrong email format" })
-  @IsOptional()
   @IsNotEmpty()
   email?: string;
 
-  @ApiPropertyOptional({ example: "+375259217460", description: "User phone number" })
+  @ApiPropertyOptional({
+    example: "+375259217460",
+    description: "User phone number",
+  })
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsPhoneNumber(undefined, { message: "Wrong phone number" })
-  @IsOptional()
   @IsNotEmpty()
   phone?: string;
 
@@ -36,9 +42,9 @@ export class UpdateUserDto {
     description: "User password",
     minLength: 8,
   })
-  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
-  @IsOptional()
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @MinLength(8, { message: "Password has to include more then 7" })
   password?: string;
 }
