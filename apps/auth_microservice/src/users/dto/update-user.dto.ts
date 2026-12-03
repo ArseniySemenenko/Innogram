@@ -1,4 +1,4 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsEmail,
   IsNotEmpty,
@@ -10,28 +10,28 @@ import {
 import { Transform } from "class-transformer";
 
 export class UpdateUserDto {
-  @ApiProperty({ example: "Tomas Shelby", description: "User name" })
+  @ApiPropertyOptional({ example: "Tomas Shelby", description: "User name" })
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @IsOptional()
   @IsNotEmpty({ message: "Name cant be empty" })
-  name!: string;
+  name?: string;
 
-  @ApiProperty({ example: "shelby123@mail.com", description: "User email" })
+  @ApiPropertyOptional({ example: "shelby123@mail.com", description: "User email" })
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsEmail({}, { message: "Wrong email format" })
   @IsOptional()
   @IsNotEmpty()
-  email!: string;
+  email?: string;
 
-  @ApiProperty({ example: "+375259217460", description: "User phone number" })
+  @ApiPropertyOptional({ example: "+375259217460", description: "User phone number" })
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsPhoneNumber(undefined, { message: "Wrong phone number" })
   @IsOptional()
   @IsNotEmpty()
-  phone!: string;
+  phone?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: "12345678",
     description: "User password",
     minLength: 8,

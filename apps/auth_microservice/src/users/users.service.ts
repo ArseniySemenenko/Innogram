@@ -64,7 +64,7 @@ export class UsersService {
                 passwordHash?: string;
               } = {
               name: dto.name?.trim(),
-              email: dto.email?.trim(),
+              email: dto.email?.toLowerCase().trim(),
               phone: dto.phone?.trim(),
           };
 
