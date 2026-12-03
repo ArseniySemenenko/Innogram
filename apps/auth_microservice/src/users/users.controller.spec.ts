@@ -55,6 +55,9 @@ describe('UsersController', () => {
         whitelist: true,
         forbidNonWhitelisted: true,
         transform: true,
+        transformOptions: {
+          enableImplicitConversion: true,
+        },
       }),
     );
     await app.init();
@@ -230,23 +233,74 @@ describe('UsersController', () => {
       });
     });
 
-    describe('GET /users', () => {
-      it('200 OK — returns list of users with valid pagination DTO', async () => {
+    describe('GET /users (URL query params)', () => {
+      it('200 OK — returns list of users when no query params are provided', async () => {
         mockUsersService.findAll.mockResolvedValue([mockUser]);
 
         const res = await request(app.getHttpServer())
           .get('/users')
-          .send({ take: 5, skip: 1 })
+          .query({})
+          .expect(200);
+
+        expect(res.body).toEqual([mockUser]);
+        expect(mockUsersService.findAll).toHaveBeenCalledWith(undefined, undefined);
+      });
+
+      it('200 OK — parses and passes valid take and skip URL query params', async () => {
+        mockUsersService.findAll.mockResolvedValue([mockUser]);
+
+        const res = await request(app.getHttpServer())
+          .get('/users')
+          .query({ take: '5', skip: '1' })
           .expect(200);
 
         expect(res.body).toEqual([mockUser]);
         expect(mockUsersService.findAll).toHaveBeenCalledWith(5, 1);
       });
 
-      it('400 Bad Request — rejects invalid pagination parameters', async () => {
+      it('200 OK — accepts only take query param without skip', async () => {
+        mockUsersService.findAll.mockResolvedValue([mockUser]);
+
+        const res = await request(app.getHttpServer())
+          .get('/users')
+          .query({ take: '25' })
+          .expect(200);
+
+        expect(res.body).toEqual([mockUser]);
+        expect(mockUsersService.findAll).toHaveBeenCalledWith(25, undefined);
+      });
+
+      it('400 Bad Request — rejects take exceeding Max(100) in URL query', async () => {
         await request(app.getHttpServer())
           .get('/users')
-          .send({ take: 150, skip: 0 })
+          .query({ take: '101', skip: '1' })
+          .expect(400);
+
+        expect(mockUsersService.findAll).not.toHaveBeenCalled();
+      });
+
+      it('400 Bad Request — rejects take or skip below Min(1) in URL query', async () => {
+        await request(app.getHttpServer())
+          .get('/users')
+          .query({ take: '0', skip: '0' })
+          .expect(400);
+
+        expect(mockUsersService.findAll).not.toHaveBeenCalled();
+      });
+
+      it('400 Bad Request — rejects non-integer URL query params', async () => {
+        await request(app.getHttpServer())
+          .get('/users')
+          .query({ take: 'abc', skip: '1.5' })
+          .expect(400);
+
+        expect(mockUsersService.findAll).not.toHaveBeenCalled();
+      });
+
+      it('400 Bad Request — rejects unknown URL query params', async () => {
+        await request(app.getHttpServer())
+          .get('/users')
+          .query({ take: '5', filter: 'active' })
           .expect(400);
 
         expect(mockUsersService.findAll).not.toHaveBeenCalled();
