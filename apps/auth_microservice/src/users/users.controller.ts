@@ -1,4 +1,4 @@
-import { Controller, Post, HttpCode, HttpStatus, Body, Get, Param, Patch, Delete } from '@nestjs/common';
+import { Controller, Post, HttpCode, HttpStatus, Body, Get, Param, Patch, Delete, Query } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UsersService } from './users.service.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -21,7 +21,7 @@ export class UsersController {
     @Get()
     @ApiOperation({ summary: "Get list of all users" })
     @ApiOkResponse({type: [UserEntity] , description: "Users list"})
-    async findAll(@Body() dto: GetUsersDto) {
+    async findAll(@Query() dto: GetUsersDto) {
         return this.usersService.findAll(dto.take , dto.skip);
     }
 

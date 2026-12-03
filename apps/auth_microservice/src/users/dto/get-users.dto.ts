@@ -1,17 +1,20 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import { IsInt, IsOptional, Min, Max } from "class-validator";
+import { Type } from "class-transformer";
 
 export class GetUsersDto {
-  @ApiProperty({ example: 1, description: "Take first X users" })
+  @ApiPropertyOptional({ example: 1, description: "Take first X users" })
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(100)
   take?: number;
 
-  @ApiProperty({ example: 1, description: "Skip first X users" })
+  @ApiPropertyOptional({ example: 1, description: "Skip first X users" })
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
-  @Min(1)
+  @Min(0)
   skip?: number;
 }
