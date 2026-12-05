@@ -10,7 +10,7 @@ export class HttpLoggerMiddleware implements NestMiddleware{
         
         res.on('finish', () => {
             const duration = Date.now() - startTime;
-            const message = `${req.method} ${req.originalUrl} ${res.statusCode} ${res.get('content-length') || 0}b ${duration}ms ${req.ip} "${req.get('user-agent') || ''}"`;
+            const message = `${req.method} ${res.statusCode} ${res.get('content-length') || 0}b ${duration}ms ${req.ip} "${req.get('user-agent') || ''}"`;
 
             if (res.statusCode >= 500) {
                 this.logger.error(message);
