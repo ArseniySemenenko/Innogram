@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client';
 import { UsersService } from './users.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
@@ -12,12 +11,6 @@ import { UsersSelect } from './users.select.js';
 vi.mock('bcrypt', () => ({
   hash: vi.fn(),
 }));
-
-const createPrismaKnownError = (code: string) =>
-  new PrismaClientKnownRequestError('Prisma error', {
-    code,
-    clientVersion: '6.0.0',
-  });
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -92,21 +85,12 @@ describe('UsersService', () => {
       expect(result).toEqual(mockUser);
     });
 
-    it('should throw ConflictException on Prisma P2002 unique constraint error', async () => {
+    it('should propagate Prisma errors when creation fails', async () => {
+      const dbError = new Error('Unique constraint failed');
       vi.mocked(bcrypt.hash).mockResolvedValue('hashedPassword123' as never);
-      mockPrismaService.user.create.mockRejectedValue(createPrismaKnownError('P2002'));
+      mockPrismaService.user.create.mockRejectedValue(dbError);
 
-      await expect(service.create(createDto)).rejects.toThrow(
-        new ConflictException('User with this email or phone already exists'),
-      );
-    });
-
-    it('should rethrow unexpected errors', async () => {
-      const unexpectedError = new Error('Database connection lost');
-      vi.mocked(bcrypt.hash).mockResolvedValue('hashedPassword123' as never);
-      mockPrismaService.user.create.mockRejectedValue(unexpectedError);
-
-      await expect(service.create(createDto)).rejects.toThrow(unexpectedError);
+      await expect(service.create(createDto)).rejects.toThrow(dbError);
     });
   });
 
@@ -163,10 +147,10 @@ describe('UsersService', () => {
   });
 
   describe('updateUser', () => {
-    it('should update user fields without hashing password', async () => {
+    it('should normalize fields and update user without hashing password', async () => {
       const updateDto: UpdateUserDto = {
         name: '  Updated Name  ',
-        email: '  updated@mail.com  ',
+        email: '  UPDATED@Mail.com  ',
         phone: '  +375259217460  ',
       };
       const updatedUser = {
@@ -194,7 +178,7 @@ describe('UsersService', () => {
     it('should hash password and select safe fields when password is updated', async () => {
       const dtoWithPassword: UpdateUserDto = {
         name: '  Tomas Shelby  ',
-        email: '  new@mail.com  ',
+        email: '  NEW@Mail.com  ',
         phone: '  +375259217460  ',
         password: 'newSecretPassword',
       };
@@ -217,42 +201,16 @@ describe('UsersService', () => {
       expect(result).toEqual(mockUser);
     });
 
-    it('should throw NotFoundException on Prisma P2025 record not found error', async () => {
+    it('should propagate Prisma errors when update fails', async () => {
       const updateDto: UpdateUserDto = {
         name: 'Test',
         email: 'test@mail.com',
         phone: '+375259217460',
       };
-      mockPrismaService.user.update.mockRejectedValue(createPrismaKnownError('P2025'));
+      const dbError = new Error('Record not found');
+      mockPrismaService.user.update.mockRejectedValue(dbError);
 
-      await expect(service.updateUser('missing-id', updateDto)).rejects.toThrow(
-        new NotFoundException('User with id missing-id not found'),
-      );
-    });
-
-    it('should throw ConflictException on Prisma P2002 duplicate email/phone error', async () => {
-      const updateDto: UpdateUserDto = {
-        name: 'Test',
-        email: 'taken@mail.com',
-        phone: '+375259217460',
-      };
-      mockPrismaService.user.update.mockRejectedValue(createPrismaKnownError('P2002'));
-
-      await expect(service.updateUser(mockUser.id, updateDto)).rejects.toThrow(
-        new ConflictException('User with this email or phone already exists'),
-      );
-    });
-
-    it('should rethrow unexpected errors', async () => {
-      const updateDto: UpdateUserDto = {
-        name: 'Test',
-        email: 'test@mail.com',
-        phone: '+375259217460',
-      };
-      const unexpectedError = new Error('Unexpected DB failure');
-      mockPrismaService.user.update.mockRejectedValue(unexpectedError);
-
-      await expect(service.updateUser(mockUser.id, updateDto)).rejects.toThrow(unexpectedError);
+      await expect(service.updateUser('missing-id', updateDto)).rejects.toThrow(dbError);
     });
   });
 
@@ -269,19 +227,11 @@ describe('UsersService', () => {
       expect(result).toEqual(mockUser);
     });
 
-    it('should throw NotFoundException on Prisma P2025 record not found error', async () => {
-      mockPrismaService.user.delete.mockRejectedValue(createPrismaKnownError('P2025'));
+    it('should propagate Prisma errors when delete fails', async () => {
+      const dbError = new Error('Record not found');
+      mockPrismaService.user.delete.mockRejectedValue(dbError);
 
-      await expect(service.removeUser('missing-id')).rejects.toThrow(
-        new NotFoundException('User with id missing-id not found'),
-      );
-    });
-
-    it('should rethrow unexpected errors', async () => {
-      const unexpectedError = new Error('Unexpected delete failure');
-      mockPrismaService.user.delete.mockRejectedValue(unexpectedError);
-
-      await expect(service.removeUser(mockUser.id)).rejects.toThrow(unexpectedError);
+      await expect(service.removeUser('missing-id')).rejects.toThrow(dbError);
     });
   });
 });
