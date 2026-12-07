@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.4
-
 FROM node:24-alpine AS base
 RUN corepack enable
 WORKDIR /app

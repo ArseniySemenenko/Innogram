@@ -10,7 +10,7 @@ export class AppController {
     @Get("health")
     @ApiOperation({ summary: "Health Check" })
     @ApiOkResponse({ type: HealthEntity, description: "Service health" })
-    @ApiServiceUnavailableResponse({description: "Service down"})
+    @ApiServiceUnavailableResponse({description: "Service down or postgres or redis unavailable"})
     async health() {
         if (!await this.appService.healthCheck()) throw new ServiceUnavailableException();
         return { status: "ok" };
