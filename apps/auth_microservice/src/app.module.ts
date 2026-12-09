@@ -7,6 +7,7 @@ import { UsersModule } from './users/users.module.js';
 import { WinstonModule, utilities } from "nest-winston";
 import * as winston from "winston";
 import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware.js';
+import { RedisModule } from './redis/redis.module.js';
 
 @Module({
     imports: [PrismaModule, AuthModule, UsersModule, WinstonModule.forRoot({
@@ -31,7 +32,7 @@ import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware
                 )
             })
       ]
-  })],
+  }), RedisModule],
   controllers: [AppController],
   providers: [AppService],
 })
