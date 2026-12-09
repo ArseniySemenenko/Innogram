@@ -10,7 +10,7 @@ export class AuthService {
     ){}
     
     async login(dto: LoginDto) {
-        const email = dto.email;
+        const email = dto.email.toLowerCase().trim();
         const password = dto.password;
         
         const user = await this.prisma.user.findUnique({

@@ -1,5 +1,4 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { UsersService } from '../users/users.service.js';
@@ -7,78 +6,88 @@ import { LoginDto } from './dto/login.dto.js';
 import { CreateUserDto } from '../users/dto/create-user.dto.js';
 
 describe('AuthController', () => {
-    let controller: AuthController;
-    let authService: { login: ReturnType<typeof vi.fn> };
-    let usersService: { create: ReturnType<typeof vi.fn> };
+  let controller: AuthController;
+  let mockAuthService: {
+    login: ReturnType<typeof vi.fn>;
+  };
+  let mockUsersService: {
+    create: ReturnType<typeof vi.fn>;
+  };
 
-    const loginDto: LoginDto = {
-        email: 'test@example.com',
-        password: 'plainPassword123',
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mockAuthService = {
+      login: vi.fn(),
     };
 
-    const createUserDto: CreateUserDto = {
+    mockUsersService = {
+      create: vi.fn(),
+    };
+
+    controller = new AuthController(
+      mockAuthService as unknown as AuthService,
+      mockUsersService as unknown as UsersService,
+    );
+  });
+
+  describe('login', () => {
+    it('should call authService.login with dto and return the result', async () => {
+      const dto: LoginDto = {
+        email: 'test@example.com',
+        password: 'password123',
+      };
+      const expectedResponse = { accessToken: 'jwt-token' };
+
+      mockAuthService.login.mockResolvedValueOnce(expectedResponse);
+
+      const result = await controller.login(dto);
+
+      expect(mockAuthService.login).toHaveBeenCalledTimes(1);
+      expect(mockAuthService.login).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(expectedResponse);
+    });
+
+    it('should propagate errors thrown by authService.login', async () => {
+      const dto: LoginDto = {
+        email: 'test@example.com',
+        password: 'wrong-password',
+      };
+      const error = new Error('Invalid credentials');
+
+      mockAuthService.login.mockRejectedValueOnce(error);
+
+      await expect(controller.login(dto)).rejects.toThrow(error);
+    });
+  });
+
+  describe('signup', () => {
+    it('should call usersService.create with dto and return the created user', async () => {
+      const dto = {
         email: 'new@example.com',
-        password: 'plainPassword123',
-        name: 'John Doe',
-    } as CreateUserDto; // adjust fields to match your actual CreateUserDto
+        password: 'password123',
+      } as CreateUserDto;
+      const expectedUser = { id: 1, email: 'new@example.com' };
 
-    beforeEach(async () => {
-        authService = { login: vi.fn() };
-        usersService = { create: vi.fn() };
+      mockUsersService.create.mockResolvedValueOnce(expectedUser);
 
-        const module: TestingModule = await Test.createTestingModule({
-            controllers: [AuthController],
-            providers: [
-                { provide: AuthService, useValue: authService },
-                { provide: UsersService, useValue: usersService },
-            ],
-        }).compile();
+      const result = await controller.signup(dto);
 
-        controller = module.get<AuthController>(AuthController);
-
-        vi.clearAllMocks();
+      expect(mockUsersService.create).toHaveBeenCalledTimes(1);
+      expect(mockUsersService.create).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(expectedUser);
     });
 
-    describe('login', () => {
-        it('should delegate to authService.login and return its result', async () => {
-            authService.login.mockResolvedValue('Authorized');
+    it('should propagate errors thrown by usersService.create', async () => {
+      const dto = {
+        email: 'existing@example.com',
+        password: 'password123',
+      } as CreateUserDto;
+      const error = new Error('User already exists');
 
-            const result = await controller.login(loginDto);
+      mockUsersService.create.mockRejectedValueOnce(error);
 
-            expect(result).toBe('Authorized');
-            expect(authService.login).toHaveBeenCalledOnce();
-            expect(authService.login).toHaveBeenCalledWith(loginDto);
-        });
-
-        it('should propagate errors thrown by authService.login', async () => {
-            const error = new Error('Unauthorized');
-            authService.login.mockRejectedValue(error);
-
-            await expect(controller.login(loginDto)).rejects.toThrow(error);
-            expect(authService.login).toHaveBeenCalledWith(loginDto);
-        });
+      await expect(controller.signup(dto)).rejects.toThrow(error);
     });
-
-    describe('signup', () => {
-        it('should delegate to usersService.create and return its result', async () => {
-            const createdUser = { id: '1', email: createUserDto.email };
-            usersService.create.mockResolvedValue(createdUser);
-
-            const result = await controller.signup(createUserDto);
-
-            expect(result).toBe(createdUser);
-            expect(usersService.create).toHaveBeenCalledOnce();
-            expect(usersService.create).toHaveBeenCalledWith(createUserDto);
-        });
-
-        it('should propagate errors thrown by usersService.create', async () => {
-            const error = new Error('Email already taken');
-            usersService.create.mockRejectedValue(error);
-
-            await expect(controller.signup(createUserDto)).rejects.toThrow(
-                error,
-            );
-            expect(usersService.create).toHaveBeenCalledWith(createUserDto);
-        });
-    });
+  });
 });

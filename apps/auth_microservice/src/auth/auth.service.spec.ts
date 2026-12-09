@@ -99,5 +99,37 @@ describe('AuthService', () => {
             await expect(service.login(mockDto)).rejects.toThrow(dbError);
             expect(bcrypt.compare).not.toHaveBeenCalled();
         });
+
+        it('should throw 401 Unauthorized when user was saved with mixed-case email and logs in with the same spelling', async () => {
+            const usersStorage = new Map<
+                string,
+                { email: string; passwordHash: string }
+            >();
+            usersStorage.set('Mixed.Case@Example.COM', {
+                email: 'Mixed.Case@Example.COM',
+                passwordHash: mockPasswordHash,
+            });
+
+            prisma.user.findUnique.mockImplementation(async ({ where }) => {
+                return usersStorage.get(where.email) ?? null;
+            });
+            vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
+
+            await expect(
+                service.login({
+                    email: 'Mixed.Case@Example.COM',
+                    password: mockDto.password,
+                }),
+            ).rejects.toMatchObject({
+                status: 401,
+                message: 'Unauthorized',
+            });
+
+            expect(prisma.user.findUnique).toHaveBeenCalledWith({
+                where: { email: 'mixed.case@example.com' },
+                select: { passwordHash: true },
+            });
+            expect(bcrypt.compare).not.toHaveBeenCalled();
+        });
     });
 });
