@@ -36,8 +36,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy{
     }
 
     async healthCheck() {
+        const timeout = 1000;
+        const timeoutPromies = new Promise((res, rej) => {
+            setTimeout(() => rej(new Error("Redis timeout error")), timeout);
+        });
         try {
-            return await this.client.ping() === "PONG";
+            const result = await Promise.race([this.client.ping(), timeoutPromies]);
+            return result;
         } catch {
             return false;
         }
