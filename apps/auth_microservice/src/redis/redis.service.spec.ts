@@ -109,7 +109,7 @@ describe('RedisService', () => {
       const result = await service.healthCheck();
 
       expect(mockRedisClient.ping).toHaveBeenCalledTimes(1);
-      expect(result).toBe('PONG');
+      expect(result).toBe(true);
     });
 
     it('should return false when ping() rejects', async () => {

@@ -42,7 +42,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy{
         });
         try {
             const result = await Promise.race([this.client.ping(), timeoutPromies]);
-            return result;
+            return result === "PONG";
         } catch {
             return false;
         }
