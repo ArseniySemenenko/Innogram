@@ -1,135 +1,182 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Logger } from '@nestjs/common';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Test, TestingModule } from '@nestjs/testing';
 import { Redis } from 'ioredis';
 import { RedisService } from './redis.service.js';
 
-vi.mock('ioredis', () => {
-  return {
-    Redis: vi.fn(),
-  };
-});
+const mockRedisInstance = {
+  status: 'ready',
+  on: vi.fn(),
+  set: vi.fn(),
+  get: vi.fn(),
+  del: vi.fn(),
+  connect: vi.fn(),
+  quit: vi.fn(),
+  disconnect: vi.fn(),
+  ping: vi.fn(),
+};
+
+vi.mock('ioredis', () => ({
+  Redis: vi.fn(function () {
+    return mockRedisInstance;
+  }),
+}));
 
 describe('RedisService', () => {
   let service: RedisService;
-  let mockRedisClient: {
-    on: ReturnType<typeof vi.fn>;
-    connect: ReturnType<typeof vi.fn>;
-    quit: ReturnType<typeof vi.fn>;
-    disconnect: ReturnType<typeof vi.fn>;
-    ping: ReturnType<typeof vi.fn>;
-    status: string;
-  };
+  const originalEnv = process.env;
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.REDIS_URL = 'redis://localhost:6379';
+  beforeEach(async () => {
+    process.env = { ...originalEnv, REDIS_URL: 'redis://localhost:6379' };
+    mockRedisInstance.status = 'ready';
 
-    mockRedisClient = {
-      on: vi.fn(),
-      connect: vi.fn().mockResolvedValue(undefined),
-      quit: vi.fn().mockResolvedValue('OK'),
-      disconnect: vi.fn(),
-      ping: vi.fn().mockResolvedValue('PONG'),
-      status: 'ready',
-    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [RedisService],
+    }).compile();
 
-    vi.mocked(Redis).mockImplementation(function () {
-      return mockRedisClient as unknown as Redis;
-    });
-
-    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-
-    service = new RedisService();
+    service = module.get<RedisService>(RedisService);
   });
 
   afterEach(() => {
+    process.env = originalEnv;
     vi.useRealTimers();
-    delete process.env.REDIS_URL;
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
-  describe('constructor', () => {
-    it('should initialize Redis client with expected options and register error listener', () => {
-      expect(Redis).toHaveBeenCalledWith('redis://localhost:6379', {
-        lazyConnect: true,
-        maxRetriesPerRequest: 3,
-        enableReadyCheck: true,
-      });
-      expect(mockRedisClient.on).toHaveBeenCalledWith('error', expect.any(Function));
+  it('should be defined and initialize Redis client with REDIS_URL and options', () => {
+    expect(service).toBeDefined();
+    expect(Redis).toHaveBeenCalledWith('redis://localhost:6379', {
+      lazyConnect: true,
+      maxRetriesPerRequest: 3,
+      enableReadyCheck: true,
+    });
+    expect(mockRedisInstance.on).toHaveBeenCalledWith('error', expect.any(Function));
+  });
+
+  it('should log error message when Redis client emits an error event', () => {
+    const loggerErrorSpy = vi
+      .spyOn((service as any).logger, 'error')
+      .mockImplementation(() => undefined);
+
+    const errorCall = mockRedisInstance.on.mock.calls.find(([event]) => event === 'error');
+    const errorHandler = errorCall?.[1] as (err: Error) => void;
+
+    errorHandler(new Error('ECONNREFUSED'));
+
+    expect(loggerErrorSpy).toHaveBeenCalledWith('ECONNREFUSED');
+  });
+
+  describe('key-value operations', () => {
+    it('setValue should call client.set with EX and ttl', async () => {
+      mockRedisInstance.set.mockResolvedValue('OK');
+
+      const result = await service.setValue('session-1', '{"userId":"1"}', 3600);
+
+      expect(mockRedisInstance.set).toHaveBeenCalledWith(
+        'session-1',
+        '{"userId":"1"}',
+        'EX',
+        3600,
+      );
+      expect(result).toBe('OK');
     });
 
-    it('should log error when Redis client emits error event', () => {
-      const errorCallback = mockRedisClient.on.mock.calls.find(
-        (call) => call[0] === 'error'
-      )?.[1];
+    it('getValue should call client.get and return stored value', async () => {
+      mockRedisInstance.get.mockResolvedValue('{"userId":"1"}');
 
-      errorCallback(new Error('Connection refused'));
-      expect(Logger.prototype.error).toHaveBeenCalledWith('Connection refused');
+      const result = await service.getValue('session-1');
+
+      expect(mockRedisInstance.get).toHaveBeenCalledWith('session-1');
+      expect(result).toBe('{"userId":"1"}');
+    });
+
+    it('deleteValue should call client.del and return deleted count', async () => {
+      mockRedisInstance.del.mockResolvedValue(1);
+
+      const result = await service.deleteValue('session-1');
+
+      expect(mockRedisInstance.del).toHaveBeenCalledWith('session-1');
+      expect(result).toBe(1);
     });
   });
 
-  describe('onModuleInit', () => {
-    it('should connect to Redis and log success message', async () => {
+  describe('lifecycle hooks', () => {
+    it('onModuleInit should connect client and log CONNECTED', async () => {
+      const loggerLogSpy = vi
+        .spyOn((service as any).logger, 'log')
+        .mockImplementation(() => undefined);
+      mockRedisInstance.connect.mockResolvedValue(undefined);
+
       await service.onModuleInit();
 
-      expect(mockRedisClient.connect).toHaveBeenCalledTimes(1);
-      expect(Logger.prototype.log).toHaveBeenCalledWith('CONNECTED');
+      expect(mockRedisInstance.connect).toHaveBeenCalledTimes(1);
+      expect(loggerLogSpy).toHaveBeenCalledWith('CONNECTED');
     });
-  });
 
-  describe('onModuleDestroy', () => {
-    it('should do nothing if client status is already "end"', async () => {
-      mockRedisClient.status = 'end';
+    it('onModuleDestroy should do nothing if client status is already "end"', async () => {
+      mockRedisInstance.status = 'end';
 
       await service.onModuleDestroy();
 
-      expect(mockRedisClient.quit).not.toHaveBeenCalled();
-      expect(mockRedisClient.disconnect).not.toHaveBeenCalled();
+      expect(mockRedisInstance.quit).not.toHaveBeenCalled();
+      expect(mockRedisInstance.disconnect).not.toHaveBeenCalled();
     });
 
-    it('should gracefully close connection using quit()', async () => {
-      await service.onModuleDestroy();
-
-      expect(mockRedisClient.quit).toHaveBeenCalledTimes(1);
-      expect(mockRedisClient.disconnect).not.toHaveBeenCalled();
-    });
-
-    it('should fallback to disconnect() if quit() throws an error', async () => {
-      mockRedisClient.quit.mockRejectedValueOnce(new Error('Quit failed'));
+    it('onModuleDestroy should gracefully quit when client is active', async () => {
+      mockRedisInstance.status = 'ready';
+      mockRedisInstance.quit.mockResolvedValue('OK');
 
       await service.onModuleDestroy();
 
-      expect(mockRedisClient.quit).toHaveBeenCalledTimes(1);
-      expect(mockRedisClient.disconnect).toHaveBeenCalledTimes(1);
+      expect(mockRedisInstance.quit).toHaveBeenCalledTimes(1);
+      expect(mockRedisInstance.disconnect).not.toHaveBeenCalled();
+    });
+
+    it('onModuleDestroy should fallback to disconnect() if quit() throws', async () => {
+      mockRedisInstance.status = 'ready';
+      mockRedisInstance.quit.mockRejectedValue(new Error('Connection closed'));
+
+      await service.onModuleDestroy();
+
+      expect(mockRedisInstance.quit).toHaveBeenCalledTimes(1);
+      expect(mockRedisInstance.disconnect).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('healthCheck', () => {
-    it('should return "PONG" when Redis responds in time', async () => {
+    it('should return true when ping responds with "PONG"', async () => {
+      mockRedisInstance.ping.mockResolvedValue('PONG');
+
       const result = await service.healthCheck();
 
-      expect(mockRedisClient.ping).toHaveBeenCalledTimes(1);
+      expect(mockRedisInstance.ping).toHaveBeenCalledTimes(1);
       expect(result).toBe(true);
     });
 
-    it('should return false when ping() rejects', async () => {
-      mockRedisClient.ping.mockRejectedValueOnce(new Error('Redis down'));
+    it('should return false when ping responds with unexpected value', async () => {
+      mockRedisInstance.ping.mockResolvedValue('LOADING');
 
       const result = await service.healthCheck();
 
       expect(result).toBe(false);
     });
 
-    it('should return false when ping() exceeds 1000ms timeout', async () => {
+    it('should return false when ping throws an error', async () => {
+      mockRedisInstance.ping.mockRejectedValue(new Error('Redis down'));
+
+      const result = await service.healthCheck();
+
+      expect(result).toBe(false);
+    });
+
+    it('should return false if ping exceeds 1000ms timeout', async () => {
       vi.useFakeTimers();
-      mockRedisClient.ping.mockImplementation(() => new Promise(() => {}));
+      mockRedisInstance.ping.mockImplementation(() => new Promise(() => undefined));
 
-      const healthCheckPromise = service.healthCheck();
-
+      const healthPromise = service.healthCheck();
       await vi.advanceTimersByTimeAsync(1000);
 
-      const result = await healthCheckPromise;
-      expect(result).toBe(false);
+      await expect(healthPromise).resolves.toBe(false);
     });
   });
 });

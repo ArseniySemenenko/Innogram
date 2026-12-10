@@ -21,6 +21,18 @@ export class RedisService implements OnModuleInit, OnModuleDestroy{
         });
     }
 
+    async setValue(key: string , value: string , ttl: number) {
+        return this.client.set(key, value, "EX", ttl);
+    }
+
+    async getValue(key: string) {
+        return this.client.get(key);
+    }
+
+    async deleteValue(key: string) {
+        return this.client.del(key);
+    }
+    
     async onModuleInit() {
         await this.client.connect();
         this.logger.log("CONNECTED");
