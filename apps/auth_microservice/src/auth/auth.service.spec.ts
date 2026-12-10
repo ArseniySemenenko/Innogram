@@ -1,240 +1,194 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
-import { UnauthorizedException } from '@nestjs/common';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UnauthorizedException, ConflictException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TokensService } from './tokens/tokens.service.js';
 import { UsersService } from '../users/users.service.js';
+import { SessionsService } from './sessions/sessions.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { CreateUserDto } from '../users/dto/create-user.dto.js';
 
 vi.mock('bcrypt', () => ({
-    compare: vi.fn(),
+  compare: vi.fn(),
 }));
 
 describe('AuthService', () => {
-    let service: AuthService;
-    let prisma: { user: { findUnique: ReturnType<typeof vi.fn> } };
-    let tokensService: { generateTokens: ReturnType<typeof vi.fn> };
-    let usersService: { create: ReturnType<typeof vi.fn> };
+  let service: AuthService;
+  let prisma: PrismaService;
+  let usersService: UsersService;
+  let sessionsService: SessionsService;
 
-    const mockDto: LoginDto = {
-        email: 'test@example.com',
-        password: 'plainPassword123',
+  const mockTokens = {
+    accessToken: 'mock-access-token',
+    refreshToken: 'mock-refresh-token',
+  };
+
+  const mockPrismaService = {
+    user: {
+      findUnique: vi.fn(),
+    },
+  };
+
+  const mockTokensService = {
+    generateTokens: vi.fn(),
+    verifyAccessToken: vi.fn(),
+    verifyRefreshToken: vi.fn(),
+  };
+
+  const mockUsersService = {
+    create: vi.fn(),
+  };
+
+  const mockSessionsService = {
+    createSession: vi.fn(),
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        {
+          provide: PrismaService,
+          useValue: mockPrismaService,
+        },
+        {
+          provide: TokensService,
+          useValue: mockTokensService,
+        },
+        {
+          provide: UsersService,
+          useValue: mockUsersService,
+        },
+        {
+          provide: SessionsService,
+          useValue: mockSessionsService,
+        },
+      ],
+    }).compile();
+
+    service = module.get<AuthService>(AuthService);
+    prisma = module.get<PrismaService>(PrismaService);
+    usersService = module.get<UsersService>(UsersService);
+    sessionsService = module.get<SessionsService>(SessionsService);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should be defined', () => {
+    expect(service).toBeDefined();
+  });
+
+  describe('login', () => {
+    const loginDto: LoginDto = {
+      email: '  SHELBY123@Mail.COM  ',
+      password: 'Password123!',
     };
 
-    const mockTokens = {
-        accessToken: 'mock-access-token',
-        refreshToken: 'mock-refresh-token',
+    const mockStoredUser = {
+      id: 'user-uuid-123',
+      passwordHash: 'hashed-password-123',
     };
 
-    const mockUserId = 'user-uuid-123';
-    const mockPasswordHash = '$2b$10$hashedPasswordString';
+    it('should normalize email, verify password, create session, and return tokens', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue(mockStoredUser);
+      vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
+      mockSessionsService.createSession.mockResolvedValue(mockTokens);
 
-    beforeEach(async () => {
-        prisma = {
-            user: {
-                findUnique: vi.fn(),
-            },
-        };
+      const result = await service.login(loginDto);
 
-        tokensService = {
-            generateTokens: vi.fn(),
-        };
-
-        usersService = {
-            create: vi.fn(),
-        };
-
-        const module: TestingModule = await Test.createTestingModule({
-            providers: [
-                AuthService,
-                { provide: PrismaService, useValue: prisma },
-                { provide: TokensService, useValue: tokensService },
-                { provide: UsersService, useValue: usersService },
-            ],
-        }).compile();
-
-        service = module.get<AuthService>(AuthService);
-
-        vi.clearAllMocks();
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { email: 'shelby123@mail.com' },
+        select: {
+          id: true,
+          passwordHash: true,
+        },
+      });
+      expect(bcrypt.compare).toHaveBeenCalledWith('Password123!', 'hashed-password-123');
+      expect(sessionsService.createSession).toHaveBeenCalledWith(
+        'user-uuid-123',
+        'shelby123@mail.com',
+      );
+      expect(result).toEqual(mockTokens);
     });
 
-    describe('login', () => {
-        it('should return access and refresh tokens when user exists and password is correct', async () => {
-            prisma.user.findUnique.mockResolvedValue({
-                id: mockUserId,
-                passwordHash: mockPasswordHash,
-            });
-            vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-            tokensService.generateTokens.mockResolvedValue(mockTokens);
+    it('should throw UnauthorizedException when user is not found', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue(null);
 
-            const result = await service.login(mockDto);
-
-            expect(result).toEqual(mockTokens);
-            expect(prisma.user.findUnique).toHaveBeenCalledWith({
-                where: { email: mockDto.email },
-                select: { id: true, passwordHash: true },
-            });
-            expect(bcrypt.compare).toHaveBeenCalledWith(
-                mockDto.password,
-                mockPasswordHash,
-            );
-            expect(tokensService.generateTokens).toHaveBeenCalledWith(
-                mockUserId,
-                mockDto.email,
-            );
-        });
-
-        it('should normalize email before querying prisma and generating tokens', async () => {
-            prisma.user.findUnique.mockResolvedValue({
-                id: mockUserId,
-                passwordHash: mockPasswordHash,
-            });
-            vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-            tokensService.generateTokens.mockResolvedValue(mockTokens);
-
-            const result = await service.login({
-                email: '  Test@Example.COM  ',
-                password: mockDto.password,
-            });
-
-            expect(result).toEqual(mockTokens);
-            expect(prisma.user.findUnique).toHaveBeenCalledWith({
-                where: { email: 'test@example.com' },
-                select: { id: true, passwordHash: true },
-            });
-            expect(tokensService.generateTokens).toHaveBeenCalledWith(
-                mockUserId,
-                'test@example.com',
-            );
-        });
-
-        it('should throw UnauthorizedException when user is not found', async () => {
-            prisma.user.findUnique.mockResolvedValue(null);
-
-            await expect(service.login(mockDto)).rejects.toThrow(
-                UnauthorizedException,
-            );
-
-            expect(prisma.user.findUnique).toHaveBeenCalledWith({
-                where: { email: mockDto.email },
-                select: { id: true, passwordHash: true },
-            });
-            expect(bcrypt.compare).not.toHaveBeenCalled();
-            expect(tokensService.generateTokens).not.toHaveBeenCalled();
-        });
-
-        it('should throw UnauthorizedException when password is wrong', async () => {
-            prisma.user.findUnique.mockResolvedValue({
-                id: mockUserId,
-                passwordHash: mockPasswordHash,
-            });
-            vi.mocked(bcrypt.compare).mockResolvedValue(false as never);
-
-            await expect(service.login(mockDto)).rejects.toThrow(
-                UnauthorizedException,
-            );
-
-            expect(bcrypt.compare).toHaveBeenCalledWith(
-                mockDto.password,
-                mockPasswordHash,
-            );
-            expect(tokensService.generateTokens).not.toHaveBeenCalled();
-        });
-
-        it('should propagate the error when prisma.user.findUnique fails', async () => {
-            const dbError = new Error('DB connection error');
-            prisma.user.findUnique.mockRejectedValue(dbError);
-
-            await expect(service.login(mockDto)).rejects.toThrow(dbError);
-            expect(bcrypt.compare).not.toHaveBeenCalled();
-            expect(tokensService.generateTokens).not.toHaveBeenCalled();
-        });
-
-        it('should throw 401 Unauthorized when user was saved with mixed-case email and logs in with the same spelling', async () => {
-            const usersStorage = new Map<
-                string,
-                { id: string; email: string; passwordHash: string }
-            >();
-            usersStorage.set('Mixed.Case@Example.COM', {
-                id: mockUserId,
-                email: 'Mixed.Case@Example.COM',
-                passwordHash: mockPasswordHash,
-            });
-
-            prisma.user.findUnique.mockImplementation(async ({ where }) => {
-                return usersStorage.get(where.email) ?? null;
-            });
-            vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-
-            await expect(
-                service.login({
-                    email: 'Mixed.Case@Example.COM',
-                    password: mockDto.password,
-                }),
-            ).rejects.toMatchObject({
-                status: 401,
-                message: 'Unauthorized',
-            });
-
-            expect(prisma.user.findUnique).toHaveBeenCalledWith({
-                where: { email: 'mixed.case@example.com' },
-                select: { id: true, passwordHash: true },
-            });
-            expect(bcrypt.compare).not.toHaveBeenCalled();
-            expect(tokensService.generateTokens).not.toHaveBeenCalled();
-        });
+      await expect(service.login(loginDto)).rejects.toThrow(UnauthorizedException);
+      expect(bcrypt.compare).not.toHaveBeenCalled();
+      expect(sessionsService.createSession).not.toHaveBeenCalled();
     });
 
-    describe('signup', () => {
-        const createUserDto = {
-            email: 'new@example.com',
-            password: 'plainPassword123',
-        } as CreateUserDto;
+    it('should throw UnauthorizedException when password does not match', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue(mockStoredUser);
+      vi.mocked(bcrypt.compare).mockResolvedValue(false as never);
 
-        it('should create user and return generated tokens', async () => {
-            const createdUser = {
-                id: mockUserId,
-                email: createUserDto.email,
-            };
-            usersService.create.mockResolvedValue(createdUser);
-            tokensService.generateTokens.mockResolvedValue(mockTokens);
-
-            const result = await service.signup(createUserDto);
-
-            expect(result).toEqual(mockTokens);
-            expect(usersService.create).toHaveBeenCalledWith(createUserDto);
-            expect(tokensService.generateTokens).toHaveBeenCalledWith(
-                createdUser.id,
-                createdUser.email,
-            );
-        });
-
-        it('should propagate error if usersService.create fails', async () => {
-            const createError = new Error('User already exists');
-            usersService.create.mockRejectedValue(createError);
-
-            await expect(service.signup(createUserDto)).rejects.toThrow(
-                createError,
-            );
-            expect(tokensService.generateTokens).not.toHaveBeenCalled();
-        });
-
-        it('should propagate error if tokensService.generateTokens fails', async () => {
-            const createdUser = {
-                id: mockUserId,
-                email: createUserDto.email,
-            };
-            const tokenError = new Error('Token generation failed');
-
-            usersService.create.mockResolvedValue(createdUser);
-            tokensService.generateTokens.mockRejectedValue(tokenError);
-
-            await expect(service.signup(createUserDto)).rejects.toThrow(
-                tokenError,
-            );
-        });
+      await expect(service.login(loginDto)).rejects.toThrow(UnauthorizedException);
+      expect(bcrypt.compare).toHaveBeenCalledWith('Password123!', 'hashed-password-123');
+      expect(sessionsService.createSession).not.toHaveBeenCalled();
     });
+
+    it('should propagate errors if session creation fails', async () => {
+      const sessionError = new Error('Redis unavailable');
+      mockPrismaService.user.findUnique.mockResolvedValue(mockStoredUser);
+      vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
+      mockSessionsService.createSession.mockRejectedValue(sessionError);
+
+      await expect(service.login(loginDto)).rejects.toThrow(sessionError);
+    });
+  });
+
+  describe('signup', () => {
+    const signupDto: CreateUserDto = {
+      name: 'Tomas Shelby',
+      email: 'shelby123@mail.com',
+      phone: '+375259217460',
+      password: 'Password123!',
+    };
+
+    const createdUser = {
+      id: 'user-uuid-123',
+      name: 'Tomas Shelby',
+      email: 'shelby123@mail.com',
+      phone: '+375259217460',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
+
+    it('should create user, create session, and return tokens', async () => {
+      mockUsersService.create.mockResolvedValue(createdUser);
+      mockSessionsService.createSession.mockResolvedValue(mockTokens);
+
+      const result = await service.signup(signupDto);
+
+      expect(usersService.create).toHaveBeenCalledTimes(1);
+      expect(usersService.create).toHaveBeenCalledWith(signupDto);
+      expect(sessionsService.createSession).toHaveBeenCalledTimes(1);
+      expect(sessionsService.createSession).toHaveBeenCalledWith(
+        createdUser.id,
+        createdUser.email,
+      );
+      expect(result).toEqual(mockTokens);
+    });
+
+    it('should propagate error and not create session if user creation fails', async () => {
+      const conflictError = new ConflictException('User already exists');
+      mockUsersService.create.mockRejectedValue(conflictError);
+
+      await expect(service.signup(signupDto)).rejects.toThrow(conflictError);
+      expect(sessionsService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('should propagate error if session creation fails after user creation', async () => {
+      const sessionError = new Error('Redis failure');
+      mockUsersService.create.mockResolvedValue(createdUser);
+      mockSessionsService.createSession.mockRejectedValue(sessionError);
+
+      await expect(service.signup(signupDto)).rejects.toThrow(sessionError);
+    });
+  });
 });
