@@ -10,6 +10,7 @@ interface JwtPayload{
     type: "access" | "refresh",
     iat?: number,
     exp?: number,
+    sid: string, //redis identificator
 };
 
 @Injectable()
@@ -20,10 +21,10 @@ export class TokensService {
         private readonly config: ConfigType<typeof jwtConfig>,
     ) { }
 
-    async generateTokens(id: string, email: string): Promise<TokensDto>{
+    async generateTokens(id: string, email: string , sid: string): Promise<TokensDto>{
         const [accessToken, refreshToken] = await Promise.all([
-            this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "access" }, { secret: this.config.accessSecret, expiresIn: this.config.accessTtl }),
-            this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "refresh" }, { secret: this.config.refreshSecret, expiresIn: this.config.refreshTtl })
+            this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "access", sid: sid }, { secret: this.config.accessSecret, expiresIn: this.config.accessTtl }),
+            this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "refresh", sid: sid }, { secret: this.config.refreshSecret, expiresIn: this.config.refreshTtl })
         ]);
 
         return { accessToken, refreshToken };

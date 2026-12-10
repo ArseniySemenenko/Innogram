@@ -51,23 +51,24 @@ describe('TokensService', () => {
   describe('generateTokens', () => {
     const userId = 'user-uuid-123';
     const email = 'shelby123@mail.com';
+    const sid = 'session-uuid-456';
 
-    it('should sign access and refresh tokens with correct payloads, secrets, and TTLs', async () => {
+    it('should sign access and refresh tokens with sub, email, type, sid, secrets, and TTLs', async () => {
       mockJwtService.signAsync
         .mockResolvedValueOnce('signed-access-token')
         .mockResolvedValueOnce('signed-refresh-token');
 
-      const result = await service.generateTokens(userId, email);
+      const result = await service.generateTokens(userId, email, sid);
 
       expect(jwtService.signAsync).toHaveBeenCalledTimes(2);
       expect(jwtService.signAsync).toHaveBeenNthCalledWith(
         1,
-        { sub: userId, email, type: 'access' },
+        { sub: userId, email, type: 'access', sid },
         { secret: mockJwtConfig.accessSecret, expiresIn: mockJwtConfig.accessTtl },
       );
       expect(jwtService.signAsync).toHaveBeenNthCalledWith(
         2,
-        { sub: userId, email, type: 'refresh' },
+        { sub: userId, email, type: 'refresh', sid },
         { secret: mockJwtConfig.refreshSecret, expiresIn: mockJwtConfig.refreshTtl },
       );
       expect(result).toEqual({
@@ -80,7 +81,7 @@ describe('TokensService', () => {
       const signError = new Error('Signing failed');
       mockJwtService.signAsync.mockRejectedValueOnce(signError);
 
-      await expect(service.generateTokens(userId, email)).rejects.toThrow(signError);
+      await expect(service.generateTokens(userId, email, sid)).rejects.toThrow(signError);
     });
   });
 
@@ -89,6 +90,7 @@ describe('TokensService', () => {
       sub: 'user-uuid-123',
       email: 'shelby123@mail.com',
       type: 'access' as const,
+      sid: 'session-uuid-456',
     };
 
     it('should return payload when access token is valid', async () => {
@@ -127,6 +129,7 @@ describe('TokensService', () => {
       sub: 'user-uuid-123',
       email: 'shelby123@mail.com',
       type: 'refresh' as const,
+      sid: 'session-uuid-456',
     };
 
     it('should return payload when refresh token is valid', async () => {
