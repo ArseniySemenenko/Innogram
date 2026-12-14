@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { TokensService } from '../tokens/tokens.service.js';
 import { RedisService } from '../../redis/redis.service.js';
-import * as bcrypt from "bcrypt";
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 interface StoredSession{
     userId: string;
@@ -24,8 +23,8 @@ export class SessionsService {
         const now = Date.now().toString();
         const sid = randomUUID();
         const { accessToken, refreshToken } = await this.tokens.generateTokens(userId, email, sid);
-        const refreshTokenHash = await bcrypt.hash(refreshToken, 10); //10 salt rounds by default
-
+        const refreshTokenHash = createHash("sha256").update(refreshToken).digest('base64');
+        
         const session: StoredSession = {
             userId: userId,
             refreshTokenHash: refreshTokenHash,
