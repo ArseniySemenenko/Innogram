@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { jwtConfig} from '../config/jwt.config.js';
 import type { ConfigType } from '@nestjs/config';
 
-interface StoredSession{
+export interface StoredSession{
     userId: string;
     refreshTokenHash: string;
     createdAt: string;
@@ -38,5 +38,48 @@ export class SessionsService {
         await this.redis.setValue(sid, JSON.stringify(session), this.config.refreshTtl);
 
         return { accessToken, refreshToken }; //return tokens to client
+    }
+
+    async refreshSession(dto: RefreshTokensDto) {
+        const payload = await this.tokens.verifyRefreshToken(dto.refreshToken);
+        const storedSession: StoredSession | null = await this.getSession(payload.sid);
+        if (!storedSession) throw new UnauthorizedException("Invalid token");
+        
+        if (await bcrypt.compare(dto.refreshToken, storedSession.refreshTokenHash)) {
+            const { accessToken, refreshToken } = await this.tokens.generateTokens(storedSession.userId, payload.email, payload.sid);
+
+            const newSession: StoredSession = {
+                ...storedSession,
+                refreshTokenHash: await bcrypt.hash(refreshToken, 10),
+                updatedAt: Date.now().toString(),
+            }
+
+            await this.redis.setValue(payload.sid, JSON.stringify(newSession), this.refreshTtl);
+            return { accessToken, refreshToken }; //return new tokens to client
+        }
+
+        return new UnauthorizedException("Invalid token");
+    }
+
+    async removeSession(dto: RefreshTokensDto) {
+        const payload = await this.tokens.verifyRefreshToken(dto.refreshToken);
+        const storedSession: StoredSession | null = await this.getSession(payload.sid);
+        if (!storedSession) throw new UnauthorizedException("Invalid token");
+        
+        if (await bcrypt.compare(dto.refreshToken, storedSession.refreshTokenHash)) {
+            return await this.redis.deleteValue(payload.sid);
+        }
+
+        return new UnauthorizedException("Invalid token");
+    }
+
+    async getSession(sid: string) {
+        const raw = await this.redis.getValue(sid);
+        if (!raw) return null;
+        try {
+            return JSON.parse(raw) as StoredSession;
+        } catch {
+            return null;
+        }
     }
 }

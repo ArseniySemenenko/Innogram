@@ -6,6 +6,7 @@ import { TokensDto } from './dto/tokens.dto.js';
 import { CreateUserDto } from '../users/dto/create-user.dto.js';
 import { UsersService } from '../users/users.service.js';
 import { SessionsService } from './sessions/sessions.service.js';
+import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -42,5 +43,13 @@ export class AuthService {
         const newUser = await this.users.create(dto);
         const { accessToken, refreshToken} = await this.sessions.createSession(newUser.id, newUser.email);
         return { accessToken, refreshToken };  
+    }
+
+    async logout(dto: RefreshTokensDto) {
+        return this.sessions.removeSession(dto);
+    }
+
+    async refreshTokens(dto: RefreshTokensDto) {
+        return this.sessions.refreshSession(dto);
     }
 }
