@@ -5,9 +5,13 @@ import { UsersModule } from "../users/users.module.js";
 import { TokensService } from './tokens/tokens.service.js';
 import { PrismaModule } from "../prisma/prisma.module.js";
 import { JwtModule } from "@nestjs/jwt";
+import { ConfigModule } from "@nestjs/config";
+import { jwtConfig } from "./config/jwt.config.js";
 
 @Module({
-  imports: [UsersModule, PrismaModule, JwtModule.register({})],
+    imports: [UsersModule, PrismaModule, JwtModule.register({}),
+        ConfigModule.forFeature(jwtConfig),
+    ],
   controllers: [AuthController],
   providers: [AuthService, TokensService],
 })
