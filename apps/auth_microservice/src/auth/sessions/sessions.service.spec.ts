@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SessionsService } from './sessions.service.js';
-import { createHash } from 'node:crypto';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 // Mock dependencies
 vi.mock('../tokens/tokens.service.js', () => ({
@@ -60,7 +59,6 @@ describe('SessionsService', () => {
         tokensService as any,
         redisService as any,
       );
-      // Access private field via bracket notation
       expect((service as any).refreshTtl).toBe(7200);
     });
 
@@ -114,9 +112,10 @@ describe('SessionsService', () => {
     it('should hash the refresh token with sha256 + base64', async () => {
       await sessionsService.createSession(userId, email);
 
-      const [storedSid, storedJson] = redisService.setValue.mock.calls[0];
+      const [storedSid, storedJson] = redisService.setValue.mock.calls[0]!;
       const stored = JSON.parse(storedJson);
 
+      expect(storedSid).toBe(sid);
       expect(stored.refreshTokenHash).toBe(expectedHash);
       expect(stored.refreshTokenHash).not.toBe(refreshToken);
     });
@@ -125,7 +124,7 @@ describe('SessionsService', () => {
       await sessionsService.createSession(userId, email);
 
       expect(redisService.setValue).toHaveBeenCalledOnce();
-      const [key, , ttl] = redisService.setValue.mock.calls[0];
+      const [key, , ttl] = redisService.setValue.mock.calls[0]!;
 
       expect(key).toBe(sid);
       expect(ttl).toBe(3600);
@@ -136,7 +135,7 @@ describe('SessionsService', () => {
 
       await sessionsService.createSession(userId, email);
 
-      const [, storedJson] = redisService.setValue.mock.calls[0];
+      const [, storedJson] = redisService.setValue.mock.calls[0]!;
       const stored = JSON.parse(storedJson);
 
       expect(stored).toEqual({
@@ -152,7 +151,7 @@ describe('SessionsService', () => {
     it('should set createdAt and updatedAt to the same timestamp', async () => {
       await sessionsService.createSession(userId, email);
 
-      const [, storedJson] = redisService.setValue.mock.calls[0];
+      const [, storedJson] = redisService.setValue.mock.calls[0]!;
       const stored = JSON.parse(storedJson);
 
       expect(stored.createdAt).toBe(stored.updatedAt);
@@ -185,7 +184,7 @@ describe('SessionsService', () => {
 
       await service.createSession(userId, email);
 
-      const [, , ttl] = redisService.setValue.mock.calls[0];
+      const [, , ttl] = redisService.setValue.mock.calls[0]!;
       expect(ttl).toBe(900);
     });
   });
