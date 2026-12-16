@@ -12,7 +12,7 @@ import { ConfigModule } from "@nestjs/config";
 
 @Module({
     imports: [PrismaModule, AuthModule, UsersModule,
-        ConfigModule.forRoot(),
+        ConfigModule.forRoot({isGlobal: true}),
         WinstonModule.forRoot({
         transports: [
             new winston.transports.Console({

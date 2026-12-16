@@ -5,12 +5,12 @@ import { IsNotEmpty, IsString, MinLength, IsInt, Min, validateSync } from "class
 export class JwtConfig{
     @IsString()
     @IsNotEmpty({ message: "JWT_ACCESS_SECRET cant be empty" })
-    @MinLength(10, { message: "JWT_ACCESS_SECRET cant be shorter then 10" })
+    @MinLength(32, { message: "JWT_ACCESS_SECRET must be at least 32 characters long" })
     accessSecret!: string;
 
     @IsString()
     @IsNotEmpty({ message: "JWT_REFRESH_SECRET cant be empty" })
-    @MinLength(10, { message: "JWT_REFRESH_SECRET cant be shorter then 10" })
+    @MinLength(32, { message: "JWT_REFRESH_SECRET must be at least 32 characters long" })
     refreshSecret!: string;
 
     @Type(() => Number)
@@ -24,18 +24,20 @@ export class JwtConfig{
     refreshTtl!: number;
 }
 
-export const jwtConfig = registerAs("JWT", (): JwtConfig => {
+export function createJwtConfig() : JwtConfig {
     const config = plainToInstance(JwtConfig, {
         accessSecret: process.env.JWT_ACCESS_SECRET,
         refreshSecret: process.env.JWT_REFRESH_SECRET,
-        accessTtlSeconds: process.env.JWT_ACCESS_TTL_SECONDS,
-        refreshTtlSeconds: process.env.JWT_REFRESH_TTL_SECONDS,
+        accessTtl: process.env.JWT_ACCESS_TTL,
+        refreshTtl: process.env.JWT_REFRESH_TTL,
     });
 
-    if (config.accessSecret === config.refreshSecret) throw new Error("JWT CONFIG ERROR: ACCESS SECRET CANT BE SAME AS REFRESH SECRET");
-    
     const errors = validateSync(config, { skipMissingProperties: false });
-    if (errors.length > 0) throw new Error("JWT CONFIG ERROR: ACCESS SECRET CANT BE SAME AS REFRESH SECRET");
-
+    if (errors.length > 0) throw new Error("JWT CONFIG ERROR");
+    
+    if (config.accessSecret === config.refreshSecret) throw new Error("JWT CONFIG ERROR");
+    
     return config;
-});
+}
+
+export const jwtConfig = registerAs("JWT", (): JwtConfig => createJwtConfig());
