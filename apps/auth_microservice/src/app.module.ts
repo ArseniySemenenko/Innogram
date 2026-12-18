@@ -8,9 +8,12 @@ import { WinstonModule, utilities } from "nest-winston";
 import * as winston from "winston";
 import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware.js';
 import { RedisModule } from './redis/redis.module.js';
+import { ConfigModule } from "@nestjs/config";
 
 @Module({
-    imports: [PrismaModule, AuthModule, UsersModule, WinstonModule.forRoot({
+    imports: [PrismaModule, AuthModule, UsersModule,
+        ConfigModule.forRoot({isGlobal: true}),
+        WinstonModule.forRoot({
         transports: [
             new winston.transports.Console({
                 format: winston.format.combine(
