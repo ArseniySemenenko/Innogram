@@ -14,13 +14,13 @@ export class JwtConfig{
     refreshSecret!: string;
 
     @Type(() => Number)
-    @IsInt({ message: "JWT_ACCESS_TTL has to be integer" })
-    @Min(1, { message: "JWT_ACCESS_TTL has to be > 0" })
+    @IsInt({ message: "JWT_ACCESS_TTL must be integer" })
+    @Min(1, { message: "JWT_ACCESS_TTL has to be positive" })
     accessTtl!: number;
 
     @Type(() => Number)
-    @IsInt({ message: "JWT_REFRESH_TTL has to be integer" })
-    @Min(1, { message: "JWT_REFRESH_TTL has to be > 0" })
+    @IsInt({ message: "JWT_REFRESH_TTL must be integer" })
+    @Min(1, { message: "JWT_REFRESH_TTL must be positive" })
     refreshTtl!: number;
 }
 
@@ -33,9 +33,12 @@ export function createJwtConfig() : JwtConfig {
     });
 
     const errors = validateSync(config, { skipMissingProperties: false });
-    if (errors.length > 0) throw new Error("JWT CONFIG ERROR");
+    if (errors.length > 0) {
+        const messages = errors.map((error) => Object.values(error.constraints || {})).join("; ")
+        throw new Error(`JWT CONFIG ERROR: ${messages}`);
+    }
     
-    if (config.accessSecret === config.refreshSecret) throw new Error("JWT CONFIG ERROR");
+    if (config.accessSecret === config.refreshSecret) throw new Error("JWT CONFIG ERROR: INVALID SECRETS");
     
     return config;
 }
