@@ -1,13 +1,15 @@
 import { registerAs } from "@nestjs/config";
-import { plainToInstance, Type } from "class-transformer";
+import { plainToInstance, Transform, Type } from "class-transformer";
 import { IsNotEmpty, IsString, MinLength, IsInt, Min, validateSync } from "class-validator";
 
 export class JwtConfig{
+    @Transform(({value}) => typeof value === "string" ? value.trim() : "")
     @IsString()
     @IsNotEmpty({ message: "JWT_ACCESS_SECRET cant be empty" })
     @MinLength(32, { message: "JWT_ACCESS_SECRET must be at least 32 characters long" })
     accessSecret!: string;
 
+    @Transform(({value}) => typeof value === "string" ? value.trim() : "")
     @IsString()
     @IsNotEmpty({ message: "JWT_REFRESH_SECRET cant be empty" })
     @MinLength(32, { message: "JWT_REFRESH_SECRET must be at least 32 characters long" })
