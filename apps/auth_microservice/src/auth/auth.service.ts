@@ -2,7 +2,6 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { LoginDto } from './dto/login.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import * as bcrypt from "bcrypt";
-import { TokensService } from './tokens/tokens.service.js';
 import { TokensDto } from './dto/tokens.dto.js';
 import { CreateUserDto } from '../users/dto/create-user.dto.js';
 import { UsersService } from '../users/users.service.js';
@@ -12,7 +11,6 @@ import { SessionsService } from './sessions/sessions.service.js';
 export class AuthService {
     constructor(
         private readonly prisma: PrismaService,
-        private readonly tokens: TokensService,
         private readonly users: UsersService,
         private readonly sessions: SessionsService,
     ){}

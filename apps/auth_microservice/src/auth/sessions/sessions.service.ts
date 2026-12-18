@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { TokensService } from '../tokens/tokens.service.js';
 import { RedisService } from '../../redis/redis.service.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { jwtConfig} from '../config/jwt.config.js';
+import type { ConfigType } from '@nestjs/config';
 
 interface StoredSession{
     userId: string;
@@ -15,9 +17,9 @@ export class SessionsService {
     constructor(
         private readonly tokens: TokensService,
         private readonly redis: RedisService,
-    ){}
-
-    private readonly refreshTtl = Number(process.env.JWT_REFRESH_TTL);
+        @Inject(jwtConfig.KEY)
+        private readonly config: ConfigType<typeof jwtConfig>
+    ) { }
     
     async createSession(userId: string, email: string) {
         const now = Date.now().toString();
@@ -33,7 +35,7 @@ export class SessionsService {
         }
 
         //write session to redis
-        await this.redis.setValue(sid, JSON.stringify(session), this.refreshTtl);
+        await this.redis.setValue(sid, JSON.stringify(session), this.config.refreshTtl);
 
         return { accessToken, refreshToken }; //return tokens to client
     }
