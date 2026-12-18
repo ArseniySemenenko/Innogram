@@ -7,12 +7,13 @@ import { PrismaModule } from "../prisma/prisma.module.js";
 import { JwtModule } from "@nestjs/jwt";
 import { ConfigModule } from "@nestjs/config";
 import { jwtConfig } from "./config/jwt.config.js";
+import { SessionsService } from './sessions/sessions.service.js';
 
 @Module({
     imports: [UsersModule, PrismaModule, JwtModule.register({}),
         ConfigModule.forFeature(jwtConfig),
     ],
   controllers: [AuthController],
-  providers: [AuthService, TokensService],
+  providers: [AuthService, TokensService, SessionsService],
 })
 export class AuthModule {}
