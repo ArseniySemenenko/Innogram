@@ -1,9 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { TokensService } from '../tokens/tokens.service.js';
 import { RedisService } from '../../redis/redis.service.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { jwtConfig} from '../config/jwt.config.js';
 import type { ConfigType } from '@nestjs/config';
+import { RefreshTokensDto } from '../dto/refresh-tokens.dto.js';
+import { UnauthorizedException } from '@nestjs/common';
 
 export interface StoredSession{
     userId: string;
@@ -45,16 +47,16 @@ export class SessionsService {
         const storedSession: StoredSession | null = await this.getSession(payload.sid);
         if (!storedSession) throw new UnauthorizedException("Invalid token");
         
-        if (await bcrypt.compare(dto.refreshToken, storedSession.refreshTokenHash)) {
+        if (await this.compareTokens(dto.refreshToken, storedSession.refreshTokenHash)) {
             const { accessToken, refreshToken } = await this.tokens.generateTokens(storedSession.userId, payload.email, payload.sid);
 
             const newSession: StoredSession = {
                 ...storedSession,
-                refreshTokenHash: await bcrypt.hash(refreshToken, 10),
+                refreshTokenHash: await createHash("sha256").update(refreshToken).digest("base64"),
                 updatedAt: Date.now().toString(),
             }
 
-            await this.redis.setValue(payload.sid, JSON.stringify(newSession), this.refreshTtl);
+            await this.redis.setValue(payload.sid, JSON.stringify(newSession), this.config.refreshTtl);
             return { accessToken, refreshToken }; //return new tokens to client
         }
 
@@ -66,7 +68,7 @@ export class SessionsService {
         const storedSession: StoredSession | null = await this.getSession(payload.sid);
         if (!storedSession) throw new UnauthorizedException("Invalid token");
         
-        if (await bcrypt.compare(dto.refreshToken, storedSession.refreshTokenHash)) {
+        if (await this.compareTokens(dto.refreshToken, storedSession.refreshTokenHash)) {
             return await this.redis.deleteValue(payload.sid);
         }
 
@@ -81,5 +83,12 @@ export class SessionsService {
         } catch {
             return null;
         }
+    }
+
+    async compareTokens(rawToken: string, storedTokenHash: string) {
+        const incomingTokenHashBuf = Buffer.from(createHash("sha256").update(rawToken).digest("base64")); 
+        const storedTokenBuf = Buffer.from(storedTokenHash);
+       
+        return timingSafeEqual(incomingTokenHashBuf, storedTokenBuf); 
     }
 }
