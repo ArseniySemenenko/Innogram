@@ -6,15 +6,12 @@ dotenv.config({
     path: path.resolve(__dirname, "../../.env")
 });
 
-//fallback for ci
-const db = env("AUTH_MICROSERVICE_DATABASE_URL") || "postgresql://postgres:postgres@localhost:5432/innogram_auth"
-
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
   },
   datasource: {
-    url: db,
+    url: env("AUTH_MICROSERVICE_DATABASE_URL"),
   },
 });
