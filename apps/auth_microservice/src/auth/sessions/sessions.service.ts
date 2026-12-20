@@ -60,7 +60,7 @@ export class SessionsService {
             return { accessToken, refreshToken }; //return new tokens to client
         }
 
-        return new UnauthorizedException("Invalid token");
+        throw new UnauthorizedException("Invalid token");
     }
 
     async removeSession(dto: RefreshTokensDto) {

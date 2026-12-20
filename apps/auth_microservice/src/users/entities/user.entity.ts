@@ -1,4 +1,4 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 
 export class UserEntity{
     @ApiProperty({
@@ -20,11 +20,11 @@ export class UserEntity{
     email!: string;
 
 
-    @ApiProperty({
+    @ApiPropertyOptional({
         example: "+375259217470",
         description: "User phone number"
     })
-    phone!: string;
+    phone?: string;
 
     @ApiProperty({
         example: '2026-11-23T22:34:17.000Z',
