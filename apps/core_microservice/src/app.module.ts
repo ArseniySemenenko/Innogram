@@ -8,9 +8,13 @@ import { ChatsModule } from './chats/chats.module.js';
 import { WinstonModule, utilities } from "nest-winston";
 import * as winston from "winston";
 import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware.js';
+import { AuthModule } from './auth/auth.module.js';
+import { ConfigModule } from "@nestjs/config";
 
 @Module({
-  imports: [PrismaModule, PostsModule, CommentsModule, ChatsModule, WinstonModule.forRoot({
+    imports: [PrismaModule, PostsModule, CommentsModule,
+        ConfigModule.forRoot({isGlobal: true}),
+        ChatsModule, WinstonModule.forRoot({
       transports: [
           new winston.transports.Console({
               format: winston.format.combine(
@@ -30,9 +34,10 @@ import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware
                   winston.format.timestamp(),
                   winston.format.json(),
               )
-          })
+          }),
+
     ]
-})],
+}), AuthModule],
   controllers: [AppController],
   providers: [AppService],
 })
