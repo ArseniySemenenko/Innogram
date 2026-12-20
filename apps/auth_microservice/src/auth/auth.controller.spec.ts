@@ -4,9 +4,11 @@ import type { Request, Response } from 'express';
 
 // Hoisted mock for the JWT config values used by the controller.
 const { mockJwtConfig } = vi.hoisted(() => ({
-  mockJwtConfig: {
-    accessTtl: 900,      // 15 min in seconds
-    refreshTtl: 2592000, // 30 days in seconds
+    mockJwtConfig: {
+        accessSecret: 'test-access-secret-at-least-32-chars!!',
+        refreshSecret: 'test-refresh-secret-at-least-32-chars!',
+        accessTtl: 900,      // 15 min in seconds
+        refreshTtl: 2592000, // 30 days in seconds
   },
 }));
 
@@ -17,8 +19,8 @@ vi.mock('./config/jwt.config.js', () => ({
   },
 }));
 
-import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
+import { AuthController } from './auth.controller.js';
+import { AuthService } from './auth.service.js';
 import { ConfigService } from '@nestjs/config';
 import type { TokensDto } from './dto/tokens.dto.js';
 import type { LoginDto } from './dto/login.dto.js';

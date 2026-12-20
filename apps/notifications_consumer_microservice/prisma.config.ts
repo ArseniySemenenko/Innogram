@@ -8,12 +8,14 @@ dotenv.config({
     path: path.resolve(__dirname, "../../.env")
 });
 
+const db = env("NOTIFICATIONS_CONSUMER_DATABASE_URL") || "postgres://postgres:postgres@postgres:5432/innogram_notifications";
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
   },
   datasource: {
-    url: env("NOTIFICATIONS_CONSUMER_DATABASE_URL"),
+    url: db,
   },
 });
