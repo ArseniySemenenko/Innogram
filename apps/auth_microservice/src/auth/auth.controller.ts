@@ -3,7 +3,6 @@ import { LoginDto } from './dto/login.dto.js';
 import { AuthService } from './auth.service.js';
 import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { CreateUserDto } from '../users/dto/create-user.dto.js';
-import { UsersService } from '../users/users.service.js';
 import { TokensDto } from './dto/tokens.dto.js';
 import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
 import { GoogleAuthGuard } from './guards/google-auth.guard.js';
@@ -122,7 +121,7 @@ export class AuthController {
     })
     @HttpCode(HttpStatus.OK)
     @Post("refreshTokens")
-    async refreshTokens(@Req() req: Request , @Res() res: Response) {
+    async refreshTokens(@Req() req: Request , @Res({passthrough: true}) res: Response) {
         const refreshToken = req.cookies?.["refreshToken"];
 
         if (typeof refreshToken !== 'string' || !refreshToken) {
@@ -162,7 +161,7 @@ export class AuthController {
     })
     @HttpCode(204)
     @Post("logout")
-    async logout(@Req() req: Request, @Res() res: Response) {
+    async logout(@Req() req: Request, @Res({passthrough: true}) res: Response) {
         const refreshToken = req.cookies?.["refreshToken"];
 
         try {
