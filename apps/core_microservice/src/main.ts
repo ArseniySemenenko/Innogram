@@ -2,10 +2,13 @@ import { HttpAdapterHost, NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module.js";
 import { ExceptionsFilter } from "./common/exceptions.filter.js";
 import { WINSTON_MODULE_NEST_PROVIDER } from "nest-winston";
+import cookieParser from 'cookie-parser';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
+    const app = await NestFactory.create(AppModule);
+    
+    app.use(cookieParser());
+    
   app.enableCors({
     origin: (process.env.CORE_CORS || "").split(",").map(o => o.trim()).filter(Boolean),
     credentials: true,    

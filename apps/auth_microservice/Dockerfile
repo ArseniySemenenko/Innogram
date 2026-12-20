@@ -3,6 +3,7 @@ RUN corepack enable
 WORKDIR /app
 
 FROM base AS builder
+ENV AUTH_MICROSERVICE_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/innogram_auth
 COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter=auth_microservice db:generate
