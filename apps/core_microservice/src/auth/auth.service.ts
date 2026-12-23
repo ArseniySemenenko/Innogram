@@ -6,6 +6,8 @@ import { AxiosError } from "axios";
 import { TokensDto } from './dto/tokens.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
+import { ValidUserDto } from './dto/valid-user.dto.js';
 
 
 @Injectable()
@@ -15,6 +17,25 @@ export class AuthService {
         private readonly axios: HttpService,
         
     ){}
+
+    async validateSession(dto: ValidateAccessTokenDto) {
+        try {
+            const { data }: {data: ValidUserDto}= await firstValueFrom(
+                this.axios.post("/internal/auth/validate", dto),
+            );
+            
+            return {
+                data
+            };
+        } catch (error) {
+            if (error instanceof AxiosError) {
+                throw new Error(
+                    `Auth Service Error: ${error.message}`
+                )
+            }
+            throw error;
+        }
+    }
     
     async login(dto: LoginDto): Promise<TokensDto> {
         try {

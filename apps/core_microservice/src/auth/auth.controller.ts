@@ -9,6 +9,7 @@ import { CreateUserDto } from './dto/create-user.dto.js';
 import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
 import { ConfigService } from '@nestjs/config';
 import { ApiConflictResponse, ApiInternalServerErrorResponse, ApiOkResponse, ApiOperation, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -18,6 +19,12 @@ export class AuthController {
         private readonly config: ConfigType<typeof jwtConfig>,
         private readonly configService: ConfigService,
     ) { }
+
+
+    @Post("/validate")
+    async validateSession(@Body() dto: ValidateAccessTokenDto) {
+        return this.authService.validateSession(dto);
+    }
 
     @ApiOperation({ summary: "Login by email and password" })
     @ApiOkResponse({
