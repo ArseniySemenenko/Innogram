@@ -38,10 +38,10 @@ export class TokensService {
         return this.verifyToken(token, this.config.refreshSecret, "refresh");
     }
     
-    private async verifyToken(token: string, secret: string, type: JwtPayload['type']): Promise<JwtPayload>{
+    private async verifyToken(token: string, secret: string, type: JwtPayload['type']): Promise<JwtPayload> {
         try {
             const payload = await this.jwtService.verifyAsync<JwtPayload>(token, { secret: secret });
-            if (payload.type !== type) throw new UnauthorizedException("Invalid token type");
+            if (payload.type !== type || !payload.sid) throw new UnauthorizedException("Invalid token type");
             return payload;
         } catch {
             throw new UnauthorizedException("Invalid or expired token");

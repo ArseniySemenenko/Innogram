@@ -1,94 +1,214 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import type { Request } from 'express';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { UsersService } from '../users/users.service.js';
+import { GoogleAuthGuard } from './guards/google-auth.guard.js';
 import { LoginDto } from './dto/login.dto.js';
 import { CreateUserDto } from '../users/dto/create-user.dto.js';
+import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
+import { GoogleUserDto } from './dto/google-user.dto.js';
 
 describe('AuthController', () => {
-    let controller: AuthController;
-    let authService: {
-        login: ReturnType<typeof vi.fn>;
-        signup: ReturnType<typeof vi.fn>;
+  let controller: AuthController;
+  let authService: AuthService;
+
+  const mockTokens = {
+    accessToken: 'mock-access-token',
+    refreshToken: 'mock-refresh-token',
+  };
+
+  const mockAuthService = {
+    login: vi.fn(),
+    validateSession: vi.fn(),
+    signup: vi.fn(),
+    refreshTokens: vi.fn(),
+    logout: vi.fn(),
+    googleLogin: vi.fn(),
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AuthController],
+      providers: [
+        {
+          provide: AuthService,
+          useValue: mockAuthService,
+        },
+      ],
+    })
+      .overrideGuard(GoogleAuthGuard)
+      .useValue({ canActivate: vi.fn(() => true) })
+      .compile();
+
+    controller = module.get<AuthController>(AuthController);
+    authService = module.get<AuthService>(AuthService);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should be defined', () => {
+    expect(controller).toBeDefined();
+  });
+
+  describe('login', () => {
+    const dto: LoginDto = {
+      email: 'shelby123@mail.com',
+      password: 'Password123!',
     };
-    let usersService: Record<string, unknown>;
 
-    const mockTokens = {
-        accessToken: 'mock-access-token',
-        refreshToken: 'mock-refresh-token',
+    it('should call authService.login with dto and return tokens', async () => {
+      mockAuthService.login.mockResolvedValue(mockTokens);
+
+      const result = await controller.login(dto);
+
+      expect(authService.login).toHaveBeenCalledTimes(1);
+      expect(authService.login).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockTokens);
+    });
+
+    it('should propagate UnauthorizedException when login fails', async () => {
+      mockAuthService.login.mockRejectedValue(new UnauthorizedException());
+
+      await expect(controller.login(dto)).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('validateSession', () => {
+    const dto: ValidateAccessTokenDto = {
+      accessToken: 'valid-access-token',
     };
 
-    beforeEach(async () => {
-        authService = {
-            login: vi.fn(),
-            signup: vi.fn(),
-        };
+    const mockValidUser = {
+      id: 'user-uuid-123',
+      email: 'shelby123@mail.com',
+    };
 
-        usersService = {};
+    it('should call authService.validateSession with dto and return valid user', async () => {
+      mockAuthService.validateSession.mockResolvedValue(mockValidUser);
 
-        const module: TestingModule = await Test.createTestingModule({
-            controllers: [AuthController],
-            providers: [
-                { provide: AuthService, useValue: authService },
-                { provide: UsersService, useValue: usersService },
-            ],
-        }).compile();
+      const result = await controller.validateSession(dto);
 
-        controller = module.get<AuthController>(AuthController);
-
-        vi.clearAllMocks();
+      expect(authService.validateSession).toHaveBeenCalledTimes(1);
+      expect(authService.validateSession).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockValidUser);
     });
 
-    describe('login', () => {
-        const loginDto: LoginDto = {
-            email: 'test@example.com',
-            password: 'plainPassword123',
-        };
+    it('should propagate UnauthorizedException when token is invalid', async () => {
+      mockAuthService.validateSession.mockRejectedValue(
+        new UnauthorizedException('Invalid or expired token'),
+      );
 
-        it('should call authService.login with dto and return tokens', async () => {
-            authService.login.mockResolvedValue(mockTokens);
+      await expect(controller.validateSession(dto)).rejects.toThrow(UnauthorizedException);
+    });
+  });
 
-            const result = await controller.login(loginDto);
+  describe('signup', () => {
+    const dto: CreateUserDto = {
+      name: 'Tomas Shelby',
+      email: 'shelby123@mail.com',
+      phone: '+375259217460',
+      password: 'Password123!',
+    };
 
-            expect(result).toEqual(mockTokens);
-            expect(authService.login).toHaveBeenCalledTimes(1);
-            expect(authService.login).toHaveBeenCalledWith(loginDto);
-        });
+    it('should call authService.signup with dto and return tokens', async () => {
+      mockAuthService.signup.mockResolvedValue(mockTokens);
 
-        it('should propagate error when authService.login fails', async () => {
-            const loginError = new Error('Unauthorized');
-            authService.login.mockRejectedValue(loginError);
+      const result = await controller.signup(dto);
 
-            await expect(controller.login(loginDto)).rejects.toThrow(
-                loginError,
-            );
-        });
+      expect(authService.signup).toHaveBeenCalledTimes(1);
+      expect(authService.signup).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockTokens);
     });
 
-    describe('signup', () => {
-        const createUserDto = {
-            email: 'new@example.com',
-            password: 'plainPassword123',
-        } as CreateUserDto;
+    it('should propagate ConflictException if user already exists', async () => {
+      mockAuthService.signup.mockRejectedValue(new ConflictException('Resource already exists'));
 
-        it('should call authService.signup with dto and return tokens', async () => {
-            authService.signup.mockResolvedValue(mockTokens);
-
-            const result = await controller.signup(createUserDto);
-
-            expect(result).toEqual(mockTokens);
-            expect(authService.signup).toHaveBeenCalledTimes(1);
-            expect(authService.signup).toHaveBeenCalledWith(createUserDto);
-        });
-
-        it('should propagate error when authService.signup fails', async () => {
-            const signupError = new Error('Resource already exists');
-            authService.signup.mockRejectedValue(signupError);
-
-            await expect(controller.signup(createUserDto)).rejects.toThrow(
-                signupError,
-            );
-        });
+      await expect(controller.signup(dto)).rejects.toThrow(ConflictException);
     });
+  });
+
+  describe('refreshTokens', () => {
+    const dto: RefreshTokensDto = {
+      refreshToken: 'valid-refresh-token',
+    };
+
+    it('should call authService.refreshTokens with dto and return new tokens', async () => {
+      mockAuthService.refreshTokens.mockResolvedValue(mockTokens);
+
+      const result = await controller.refreshTokens(dto);
+
+      expect(authService.refreshTokens).toHaveBeenCalledTimes(1);
+      expect(authService.refreshTokens).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockTokens);
+    });
+
+    it('should propagate UnauthorizedException when refresh token is invalid', async () => {
+      mockAuthService.refreshTokens.mockRejectedValue(
+        new UnauthorizedException('Invalid or expired token'),
+      );
+
+      await expect(controller.refreshTokens(dto)).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('logout', () => {
+    const dto: RefreshTokensDto = {
+      refreshToken: 'valid-refresh-token',
+    };
+
+    it('should call authService.logout with dto', async () => {
+      mockAuthService.logout.mockResolvedValue(undefined);
+
+      const result = await controller.logout(dto);
+
+      expect(authService.logout).toHaveBeenCalledTimes(1);
+      expect(authService.logout).toHaveBeenCalledWith(dto);
+      expect(result).toBeUndefined();
+    });
+
+    it('should propagate UnauthorizedException when refresh token is invalid', async () => {
+      mockAuthService.logout.mockRejectedValue(
+        new UnauthorizedException('Invalid or expired token'),
+      );
+
+      await expect(controller.logout(dto)).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('googleAuth', () => {
+    it('should be defined and return undefined', () => {
+      expect(controller.googleAuth()).toBeUndefined();
+    });
+  });
+
+  describe('googleAuthCallback', () => {
+    const googleUser: GoogleUserDto = {
+      id: 'google-user-id-123',
+      name: 'Tomas Shelby',
+      email: 'shelby123@mail.com',
+    };
+
+    it('should extract req.user and call authService.googleLogin', async () => {
+      const mockReq = { user: googleUser } as unknown as Request;
+      mockAuthService.googleLogin.mockResolvedValue(mockTokens);
+
+      const result = await controller.googleAuthCallback(mockReq);
+
+      expect(authService.googleLogin).toHaveBeenCalledTimes(1);
+      expect(authService.googleLogin).toHaveBeenCalledWith(googleUser);
+      expect(result).toEqual(mockTokens);
+    });
+
+    it('should propagate errors if googleLogin fails', async () => {
+      const mockReq = { user: googleUser } as unknown as Request;
+      mockAuthService.googleLogin.mockRejectedValue(new UnauthorizedException());
+
+      await expect(controller.googleAuthCallback(mockReq)).rejects.toThrow(UnauthorizedException);
+    });
+  });
 });

@@ -6,7 +6,6 @@ import { HealthEntity } from './users/entities/health.entity.js';
 @Controller()
 export class AppController {
   constructor(private readonly appService: AppService) {}
-
     @Get("health")
     @ApiOperation({ summary: "Health Check" })
     @ApiOkResponse({ type: HealthEntity, description: "Service health" })
