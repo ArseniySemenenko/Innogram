@@ -8,6 +8,8 @@ import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
 import { GoogleAuthGuard } from './guards/google-auth.guard.js';
 import { GoogleUserDto } from './dto/google-user.dto.js';
 import type { Request } from 'express';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
+import { ValidUserDto } from './dto/valid-user.dto.js';
 
 
 @Controller('/internal/auth')
@@ -37,6 +39,28 @@ export class AuthController {
         return tokens;
     }
 
+
+    @ApiOperation({
+        summary: "Validate session by access token"
+    })
+    @ApiOkResponse({
+        type: ValidUserDto,
+        description: "Access token is valid"
+    })
+    @ApiUnauthorizedResponse({
+        example: {
+            message: "Invalid or expire token",
+            error: "Unauthorized",
+            statusCode: 401,
+        },
+        description: "Invalid access token",
+    })
+    @HttpCode(HttpStatus.OK)
+    @Post("validate")
+    async validateSession(@Body() dto: ValidateAccessTokenDto) {
+        return this.authService.validateSession(dto);
+    }
+    
     @ApiOperation({ summary: "User sign up (same as create)" })
     @ApiOkResponse({
         type: TokensDto, example: {

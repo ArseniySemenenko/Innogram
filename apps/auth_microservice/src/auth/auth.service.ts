@@ -9,6 +9,8 @@ import { SessionsService } from './sessions/sessions.service.js';
 import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
 import { Profile } from "passport-google-oauth20";
 import { GoogleUserDto } from './dto/google-user.dto.js';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
+import { ValidUserDto } from './dto/valid-user.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -16,7 +18,11 @@ export class AuthService {
         private readonly prisma: PrismaService,
         private readonly users: UsersService,
         private readonly sessions: SessionsService,
-    ){}
+    ) { }
+
+    async validateSession(dto: ValidateAccessTokenDto): Promise<ValidUserDto>{
+        return this.sessions.validateSession(dto.accessToken);
+    }
     
     async login(dto: LoginDto): Promise<TokensDto>{
         const email = dto.email.toLowerCase().trim();
