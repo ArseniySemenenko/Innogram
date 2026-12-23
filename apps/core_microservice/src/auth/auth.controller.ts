@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiConflictResponse, ApiInternalServerErrorResponse, ApiOkResponse, ApiOperation, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
 import { Public } from './decorators/public.decorator.js';
+import { ValidUserDto } from './dto/valid-user.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -21,7 +22,22 @@ export class AuthController {
         private readonly configService: ConfigService,
     ) { }
 
-
+    @ApiOperation({
+        summary: "Validate session by access token"
+    })
+    @ApiOkResponse({
+        type: ValidUserDto,
+        description: "Access token is valid"
+    })
+    @ApiUnauthorizedResponse({
+        example: {
+            message: "Invalid or expire token",
+            error: "Unauthorized",
+            statusCode: 401,
+        },
+        description: "Invalid access token",
+    })
+    @HttpCode(HttpStatus.OK)
     @Public()
     @Post("/validate")
     async validateSession(@Body() dto: ValidateAccessTokenDto) {

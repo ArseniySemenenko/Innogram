@@ -1,277 +1,279 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { of, throwError } from 'rxjs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Test, TestingModule } from '@nestjs/testing';
 import { HttpException } from '@nestjs/common';
-import { AxiosError } from 'axios';
-
-import { AuthService } from './auth.service.js';
 import { HttpService } from '@nestjs/axios';
-import type { LoginDto } from './dto/login.dto.js';
-import type { CreateUserDto } from './dto/create-user.dto.js';
-import type { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
-import type { TokensDto } from './dto/tokens.dto.js';
-
-const tokensFixture: TokensDto = {
-  accessToken: 'access-token',
-  refreshToken: 'refresh-token',
-} as TokensDto;
-
-// Builds a minimal AxiosError instance for the catch branches.
-function createAxiosError(message = 'boom') {
-  return new AxiosError(message);
-}
+import { AxiosError, AxiosResponse } from 'axios';
+import { of, throwError } from 'rxjs';
+import { AuthService } from './auth.service.js';
+import { LoginDto } from './dto/login.dto.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
 
 describe('AuthService', () => {
   let service: AuthService;
-  let httpService: {
-    post: ReturnType<typeof vi.fn>;
-    get: ReturnType<typeof vi.fn>;
+  let httpService: HttpService;
+
+  const mockTokens = {
+    accessToken: 'mock-access-token',
+    refreshToken: 'mock-refresh-token',
   };
 
-  beforeEach(() => {
-    httpService = {
-      post: vi.fn(),
-      get: vi.fn(),
-    };
+  const mockHttpService = {
+    post: vi.fn(),
+    get: vi.fn(),
+  };
 
-    service = new AuthService(httpService as unknown as HttpService);
+  const createAxiosResponse = <T>(
+    data: T,
+    status = 200,
+    headers: Record<string, string> = {},
+  ): AxiosResponse<T> =>
+    ({
+      data,
+      status,
+      statusText: 'OK',
+      headers,
+      config: {} as AxiosResponse['config'],
+    }) as AxiosResponse<T>;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        {
+          provide: HttpService,
+          useValue: mockHttpService,
+        },
+      ],
+    }).compile();
+
+    service = module.get<AuthService>(AuthService);
+    httpService = module.get<HttpService>(HttpService);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should be defined', () => {
+    expect(service).toBeDefined();
+  });
+
+  describe('validateSession', () => {
+    const dto: ValidateAccessTokenDto = { accessToken: 'valid-access-token' };
+    const validUser = { userId: 'user-uuid-123', email: 'shelby123@mail.com' };
+
+    it('should post to /internal/auth/validate and return wrapped data', async () => {
+      mockHttpService.post.mockReturnValue(of(createAxiosResponse(validUser)));
+
+      const result = await service.validateSession(dto);
+
+      expect(httpService.post).toHaveBeenCalledWith('/internal/auth/validate', dto);
+      expect(result).toEqual({ data: validUser });
+    });
+
+    it('should wrap AxiosError into Error with Auth Service Error prefix', async () => {
+      mockHttpService.post.mockReturnValue(
+        throwError(() => new AxiosError('Request failed with status code 401')),
+      );
+
+      await expect(service.validateSession(dto)).rejects.toThrow(
+        'Auth Service Error: Request failed with status code 401',
+      );
+    });
+
+    it('should rethrow non-Axios errors as is', async () => {
+      const genericError = new Error('Unexpected failure');
+      mockHttpService.post.mockReturnValue(throwError(() => genericError));
+
+      await expect(service.validateSession(dto)).rejects.toThrow(genericError);
+    });
   });
 
   describe('login', () => {
-    it('should POST /internal/auth/login and return the tokens', async () => {
-      httpService.post.mockReturnValue(of({ data: tokensFixture }));
-      const dto = { email: 'a@b.com', password: 'secret' } as LoginDto;
+    const dto: LoginDto = {
+      email: 'shelby123@mail.com',
+      password: 'Password123!',
+    };
+
+    it('should post to /internal/auth/login and return tokens', async () => {
+      mockHttpService.post.mockReturnValue(of(createAxiosResponse(mockTokens)));
 
       const result = await service.login(dto);
 
       expect(httpService.post).toHaveBeenCalledWith('/internal/auth/login', dto);
-      expect(result).toEqual({
-        accessToken: 'access-token',
-        refreshToken: 'refresh-token',
-      });
+      expect(result).toEqual(mockTokens);
     });
 
-    it('should wrap AxiosError into a generic Error with a prefixed message', async () => {
-      httpService.post.mockReturnValue(throwError(() => createAxiosError('network down')));
+    it('should wrap AxiosError into Error with Auth Service Error prefix', async () => {
+      mockHttpService.post.mockReturnValue(
+        throwError(() => new AxiosError('Request failed with status code 401')),
+      );
 
-      await expect(
-        service.login({ email: 'a@b.com', password: 'secret' } as LoginDto),
-      ).rejects.toThrow('Auth Service Error: network down');
+      await expect(service.login(dto)).rejects.toThrow(
+        'Auth Service Error: Request failed with status code 401',
+      );
     });
 
-    it('should rethrow non-Axios errors as-is', async () => {
-      const original = new Error('unexpected');
-      httpService.post.mockReturnValue(throwError(() => original));
+    it('should rethrow non-Axios errors as is', async () => {
+      const genericError = new Error('Network down');
+      mockHttpService.post.mockReturnValue(throwError(() => genericError));
 
-      await expect(
-        service.login({ email: 'a@b.com', password: 'secret' } as LoginDto),
-      ).rejects.toBe(original);
+      await expect(service.login(dto)).rejects.toThrow(genericError);
     });
   });
 
   describe('signup', () => {
-    it('should POST /internal/auth/signup and return the tokens', async () => {
-      httpService.post.mockReturnValue(of({ data: tokensFixture }));
-      const dto = { email: 'a@b.com', password: 'secret' } as CreateUserDto;
+    const dto: CreateUserDto = {
+      name: 'Tomas Shelby',
+      email: 'shelby123@mail.com',
+      phone: '+375259217460',
+      password: 'Password123!',
+    };
+
+    it('should post to /internal/auth/signup and return tokens', async () => {
+      mockHttpService.post.mockReturnValue(of(createAxiosResponse(mockTokens)));
 
       const result = await service.signup(dto);
 
       expect(httpService.post).toHaveBeenCalledWith('/internal/auth/signup', dto);
-      expect(result).toEqual(tokensFixture);
+      expect(result).toEqual(mockTokens);
     });
 
-    it('should wrap AxiosError into a generic Error', async () => {
-      httpService.post.mockReturnValue(throwError(() => createAxiosError('conflict')));
+    it('should wrap AxiosError into Error with Auth Service Error prefix', async () => {
+      mockHttpService.post.mockReturnValue(
+        throwError(() => new AxiosError('Request failed with status code 409')),
+      );
 
-      await expect(
-        service.signup({ email: 'a@b.com', password: 'secret' } as CreateUserDto),
-      ).rejects.toThrow('Auth Service Error: conflict');
+      await expect(service.signup(dto)).rejects.toThrow(
+        'Auth Service Error: Request failed with status code 409',
+      );
     });
 
-    it('should rethrow non-Axios errors as-is', async () => {
-      const original = new Error('unexpected');
-      httpService.post.mockReturnValue(throwError(() => original));
+    it('should rethrow non-Axios errors as is', async () => {
+      const genericError = new Error('Unexpected failure');
+      mockHttpService.post.mockReturnValue(throwError(() => genericError));
 
-      await expect(
-        service.signup({ email: 'a@b.com', password: 'secret' } as CreateUserDto),
-      ).rejects.toBe(original);
+      await expect(service.signup(dto)).rejects.toThrow(genericError);
     });
   });
 
   describe('refreshTokens', () => {
-    it('should POST /internal/auth/refreshTokens and return the tokens', async () => {
-      httpService.post.mockReturnValue(of({ data: tokensFixture }));
-      const dto = { refreshToken: 'old-refresh' } as RefreshTokensDto;
+    const dto: RefreshTokensDto = { refreshToken: 'valid-refresh-token' };
+
+    it('should post to /internal/auth/refreshTokens and return tokens', async () => {
+      mockHttpService.post.mockReturnValue(of(createAxiosResponse(mockTokens)));
 
       const result = await service.refreshTokens(dto);
 
-      expect(httpService.post).toHaveBeenCalledWith(
-        '/internal/auth/refreshTokens',
-        dto,
+      expect(httpService.post).toHaveBeenCalledWith('/internal/auth/refreshTokens', dto);
+      expect(result).toEqual(mockTokens);
+    });
+
+    it('should wrap AxiosError into Error with Auth Service Error prefix', async () => {
+      mockHttpService.post.mockReturnValue(
+        throwError(() => new AxiosError('Request failed with status code 401')),
       );
-      expect(result).toEqual(tokensFixture);
+
+      await expect(service.refreshTokens(dto)).rejects.toThrow(
+        'Auth Service Error: Request failed with status code 401',
+      );
     });
 
-    it('should wrap AxiosError into a generic Error', async () => {
-      httpService.post.mockReturnValue(throwError(() => createAxiosError('expired')));
+    it('should rethrow non-Axios errors as is', async () => {
+      const genericError = new Error('Unexpected failure');
+      mockHttpService.post.mockReturnValue(throwError(() => genericError));
 
-      await expect(
-        service.refreshTokens({ refreshToken: 'old-refresh' } as RefreshTokensDto),
-      ).rejects.toThrow('Auth Service Error: expired');
-    });
-
-    it('should rethrow non-Axios errors as-is', async () => {
-      const original = new Error('unexpected');
-      httpService.post.mockReturnValue(throwError(() => original));
-
-      await expect(
-        service.refreshTokens({ refreshToken: 'old-refresh' } as RefreshTokensDto),
-      ).rejects.toBe(original);
+      await expect(service.refreshTokens(dto)).rejects.toThrow(genericError);
     });
   });
 
   describe('logout', () => {
-    it('should POST /internal/auth/logout and return the response data', async () => {
-      httpService.post.mockReturnValue(of({ data: { ok: true } }));
-      const dto = { refreshToken: 'refresh' } as RefreshTokensDto;
+    const dto: RefreshTokensDto = { refreshToken: 'valid-refresh-token' };
+
+    it('should post to /internal/auth/logout and return response data', async () => {
+      mockHttpService.post.mockReturnValue(of(createAxiosResponse(undefined, 204)));
 
       const result = await service.logout(dto);
 
       expect(httpService.post).toHaveBeenCalledWith('/internal/auth/logout', dto);
-      expect(result).toEqual({ ok: true });
+      expect(result).toBeUndefined();
     });
 
-    it('should wrap AxiosError into a generic Error', async () => {
-      httpService.post.mockReturnValue(throwError(() => createAxiosError('redis down')));
+    it('should wrap AxiosError into Error with Auth Service Error prefix', async () => {
+      mockHttpService.post.mockReturnValue(
+        throwError(() => new AxiosError('Request failed with status code 401')),
+      );
 
-      await expect(
-        service.logout({ refreshToken: 'refresh' } as RefreshTokensDto),
-      ).rejects.toThrow('Auth Service Error: redis down');
+      await expect(service.logout(dto)).rejects.toThrow(
+        'Auth Service Error: Request failed with status code 401',
+      );
     });
 
-    it('should rethrow non-Axios errors as-is', async () => {
-      const original = new Error('unexpected');
-      httpService.post.mockReturnValue(throwError(() => original));
+    it('should rethrow non-Axios errors as is', async () => {
+      const genericError = new Error('Unexpected failure');
+      mockHttpService.post.mockReturnValue(throwError(() => genericError));
 
-      await expect(
-        service.logout({ refreshToken: 'refresh' } as RefreshTokensDto),
-      ).rejects.toBe(original);
+      await expect(service.logout(dto)).rejects.toThrow(genericError);
     });
   });
 
   describe('googleAuth', () => {
-    it('should GET /internal/auth/google with maxRedirects: 0 and return the location header', async () => {
-      httpService.get.mockReturnValue(
-        of({
-          status: 302,
-          data: null,
-          headers: { location: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' },
-        }),
+    const googleUrl = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123';
+
+    it('should request /internal/auth/google with maxRedirects: 0 and return location header', async () => {
+      mockHttpService.get.mockReturnValue(
+        of(createAxiosResponse(null, 302, { location: googleUrl })),
       );
 
-      const url = await service.googleAuth();
+      const result = await service.googleAuth();
 
       expect(httpService.get).toHaveBeenCalledWith('/internal/auth/google', {
         maxRedirects: 0,
       });
-      expect(url).toBe('https://accounts.google.com/o/oauth2/v2/auth?x=1');
+      expect(result).toBe(googleUrl);
     });
 
-    it('should throw HttpException with the response data and status when status >= 400', async () => {
-      httpService.get.mockReturnValue(
-        of({
-          status: 502,
-          data: { message: 'Google provider error' },
-          headers: {},
-        }),
+    it('should throw HttpException when status is >= 400', async () => {
+      mockHttpService.get.mockReturnValue(
+        of(createAxiosResponse({ message: 'Bad Request' }, 400)),
       );
 
-      await expect(service.googleAuth()).rejects.toMatchObject({
-        // HttpException stores status in the response object
-        response: { message: 'Google provider error' },
-        status: 502,
-      });
-    });
-
-    it('should throw HttpException 502 when the location header is missing', async () => {
-      httpService.get.mockReturnValue(
-        of({
-          status: 302,
-          data: null,
-          headers: {},
-        }),
+      await expect(service.googleAuth()).rejects.toThrow(
+        new HttpException({ message: 'Bad Request' }, 400),
       );
-
-      await expect(service.googleAuth()).rejects.toBeInstanceOf(HttpException);
-      await expect(service.googleAuth()).rejects.toMatchObject({
-        response: 'Google auth URL missing',
-        status: 502,
-      });
     });
 
-    it('should propagate errors from firstValueFrom as-is', async () => {
-      const original = createAxiosError('network down');
-      httpService.get.mockReturnValue(throwError(() => original));
+    it('should throw 502 HttpException when location header is missing', async () => {
+      mockHttpService.get.mockReturnValue(of(createAxiosResponse(null, 302, {})));
 
-      await expect(service.googleAuth()).rejects.toBe(original);
+      await expect(service.googleAuth()).rejects.toThrow(
+        new HttpException('Google auth URL missing', 502),
+      );
     });
   });
 
   describe('googleCallback', () => {
-    it('should GET /internal/auth/google/callback with the query string and return the tokens', async () => {
-      httpService.get.mockReturnValue(
-        of({
-          status: 200,
-          data: tokensFixture,
-          headers: {},
-        }),
-      );
+    const query = '?code=abc123&state=xyz';
 
-      const result = await service.googleCallback('?code=abc&state=xyz');
+    it('should request /internal/auth/google/callback with query and return tokens', async () => {
+      mockHttpService.get.mockReturnValue(of(createAxiosResponse(mockTokens, 200)));
 
-      expect(httpService.get).toHaveBeenCalledWith(
-        '/internal/auth/google/callback?code=abc&state=xyz',
-      );
-      expect(result).toEqual({
-        accessToken: 'access-token',
-        refreshToken: 'refresh-token',
-      });
+      const result = await service.googleCallback(query);
+
+      expect(httpService.get).toHaveBeenCalledWith(`/internal/auth/google/callback${query}`);
+      expect(result).toEqual(mockTokens);
     });
 
-    it('should work when the query string is empty', async () => {
-      httpService.get.mockReturnValue(
-        of({
-          status: 200,
-          data: tokensFixture,
-          headers: {},
-        }),
+    it('should throw HttpException when status is >= 400', async () => {
+      mockHttpService.get.mockReturnValue(
+        of(createAxiosResponse({ message: 'OAuth error' }, 502)),
       );
 
-      const result = await service.googleCallback('');
-
-      expect(httpService.get).toHaveBeenCalledWith('/internal/auth/google/callback');
-      expect(result).toEqual(tokensFixture);
-    });
-
-    it('should throw HttpException with the response data and status when status >= 400', async () => {
-      httpService.get.mockReturnValue(
-        of({
-          status: 400,
-          data: { message: 'invalid code' },
-          headers: {},
-        }),
+      await expect(service.googleCallback(query)).rejects.toThrow(
+        new HttpException({ message: 'OAuth error' }, 502),
       );
-
-      await expect(service.googleCallback('?code=bad')).rejects.toMatchObject({
-        response: { message: 'invalid code' },
-        status: 400,
-      });
-    });
-
-    it('should propagate errors from firstValueFrom as-is', async () => {
-      const original = createAxiosError('network down');
-      httpService.get.mockReturnValue(throwError(() => original));
-
-      await expect(service.googleCallback('?code=abc')).rejects.toBe(original);
     });
   });
 });

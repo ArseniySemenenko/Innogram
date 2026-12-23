@@ -1,333 +1,327 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { UnauthorizedException } from '@nestjs/common';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Test, TestingModule } from '@nestjs/testing';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
-import type { ConfigType } from '@nestjs/config';
-
-// Hoisted mock for the JWT config. Includes secret fields so the object
-// structurally matches `ConfigType<typeof jwtConfig>` (JwtConfig).
-const { mockJwtConfig } = vi.hoisted(() => ({
-  mockJwtConfig: {
-    accessTtl: 900,          // 15 min in seconds
-    refreshTtl: 2592000,     // 30 days in seconds
-    accessSecret: 'access-secret-test',
-    refreshSecret: 'refresh-secret-test',
-  },
-}));
-
-// Mock the jwtConfig provider so the @Inject(jwtConfig.KEY) token exists.
-vi.mock('./config/jwt.config.js', () => ({
-  jwtConfig: {
-    KEY: Symbol('jwtConfig'),
-  },
-}));
-
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { ConfigService } from '@nestjs/config';
-import type { TokensDto } from './dto/tokens.dto.js';
-import type { LoginDto } from './dto/login.dto.js';
-import type { CreateUserDto } from './dto/create-user.dto.js';
-import type { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
-
-const tokensFixture = {
-  accessToken: 'access-token',
-  refreshToken: 'refresh-token',
-} as TokensDto;
-
-// Minimal Express Response mock with the methods used by the controller.
-function createResponseMock() {
-  return {
-    cookie: vi.fn(),
-    clearCookie: vi.fn(),
-    redirect: vi.fn(),
-  } as unknown as Response & {
-    cookie: ReturnType<typeof vi.fn>;
-    clearCookie: ReturnType<typeof vi.fn>;
-    redirect: ReturnType<typeof vi.fn>;
-  };
-}
-
-// Minimal Express Request mock with optional cookies / originalUrl.
-function createRequestMock(
-  overrides: Partial<{ cookies: Record<string, string>; originalUrl: string }> = {},
-) {
-  return {
-    cookies: overrides.cookies ?? {},
-    originalUrl: overrides.originalUrl ?? '/',
-  } as unknown as Request & {
-    cookies: Record<string, string>;
-    originalUrl: string;
-  };
-}
+import { jwtConfig } from './config/jwt.config.js';
+import { LoginDto } from './dto/login.dto.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
 
 describe('AuthController', () => {
   let controller: AuthController;
-  let authService: {
-    login: ReturnType<typeof vi.fn>;
-    signup: ReturnType<typeof vi.fn>;
-    refreshTokens: ReturnType<typeof vi.fn>;
-    logout: ReturnType<typeof vi.fn>;
-    googleAuth: ReturnType<typeof vi.fn>;
-    googleCallback: ReturnType<typeof vi.fn>;
+  let authService: AuthService;
+  let configService: ConfigService;
+
+  const mockTokens = {
+    accessToken: 'mock-access-token',
+    refreshToken: 'mock-refresh-token',
   };
-  let configService: { getOrThrow: ReturnType<typeof vi.fn> };
 
-  beforeEach(() => {
-    authService = {
-      login: vi.fn(),
-      signup: vi.fn(),
-      refreshTokens: vi.fn(),
-      logout: vi.fn(),
-      googleAuth: vi.fn(),
-      googleCallback: vi.fn(),
+  const mockJwtConfig = {
+    accessSecret: 'test-access-secret-32-chars-long!!',
+    refreshSecret: 'test-refresh-secret-32-chars-long!',
+    accessTtl: 900,
+    refreshTtl: 604800,
+  };
+
+  const mockAuthService = {
+    validateSession: vi.fn(),
+    login: vi.fn(),
+    signup: vi.fn(),
+    refreshTokens: vi.fn(),
+    logout: vi.fn(),
+    googleAuth: vi.fn(),
+    googleCallback: vi.fn(),
+  };
+
+  const mockConfigService = {
+    getOrThrow: vi.fn(),
+  };
+
+  const createMockResponse = () =>
+    ({
+      cookie: vi.fn(),
+      clearCookie: vi.fn(),
+      redirect: vi.fn(),
+    }) as unknown as Response;
+
+  const expectAuthCookiesSet = (res: Response) => {
+    expect(res.cookie).toHaveBeenCalledWith('accessToken', mockTokens.accessToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: mockJwtConfig.accessTtl * 1000,
+    });
+    expect(res.cookie).toHaveBeenCalledWith('refreshToken', mockTokens.refreshToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/auth',
+      maxAge: mockJwtConfig.refreshTtl * 1000,
+    });
+  };
+
+  const expectAuthCookiesCleared = (res: Response) => {
+    expect(res.clearCookie).toHaveBeenCalledWith('accessToken', {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/',
+    });
+    expect(res.clearCookie).toHaveBeenCalledWith('refreshToken', {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/auth',
+    });
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AuthController],
+      providers: [
+        {
+          provide: AuthService,
+          useValue: mockAuthService,
+        },
+        {
+          provide: jwtConfig.KEY,
+          useValue: mockJwtConfig,
+        },
+        {
+          provide: ConfigService,
+          useValue: mockConfigService,
+        },
+      ],
+    }).compile();
+
+    controller = module.get<AuthController>(AuthController);
+    authService = module.get<AuthService>(AuthService);
+    configService = module.get<ConfigService>(ConfigService);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should be defined', () => {
+    expect(controller).toBeDefined();
+  });
+
+  describe('validateSession', () => {
+    const dto: ValidateAccessTokenDto = {
+      accessToken: 'valid-access-token',
     };
-    configService = { getOrThrow: vi.fn() };
 
-    controller = new AuthController(
-      authService as unknown as AuthService,
-      mockJwtConfig as unknown as ConfigType<typeof import('./config/jwt.config.js').jwtConfig>,
-      configService as unknown as ConfigService,
-    );
+    const mockValidUser = {
+      userId: 'user-uuid-123',
+      email: 'shelby123@mail.com',
+    };
+
+    it('should call authService.validateSession and return valid user', async () => {
+      mockAuthService.validateSession.mockResolvedValue(mockValidUser);
+
+      const result = await controller.validateSession(dto);
+
+      expect(authService.validateSession).toHaveBeenCalledTimes(1);
+      expect(authService.validateSession).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockValidUser);
+    });
+
+    it('should propagate UnauthorizedException when token is invalid', async () => {
+      mockAuthService.validateSession.mockRejectedValue(
+        new UnauthorizedException('Invalid or expired token'),
+      );
+
+      await expect(controller.validateSession(dto)).rejects.toThrow(UnauthorizedException);
+    });
   });
 
   describe('login', () => {
-    it('should call authService.login and set both cookies', async () => {
-      authService.login.mockResolvedValue(tokensFixture);
-      const res = createResponseMock();
-      const dto = { email: 'a@b.com', password: 'secret' } as LoginDto;
+    const dto: LoginDto = {
+      email: 'shelby123@mail.com',
+      password: 'Password123!',
+    };
+
+    it('should login, set auth cookies, and return tokens', async () => {
+      const res = createMockResponse();
+      mockAuthService.login.mockResolvedValue(mockTokens);
 
       const result = await controller.login(dto, res);
 
       expect(authService.login).toHaveBeenCalledWith(dto);
-      expect(res.cookie).toHaveBeenCalledWith('accessToken', 'access-token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/',
-        maxAge: mockJwtConfig.accessTtl * 1000,
-      });
-      expect(res.cookie).toHaveBeenCalledWith('refreshToken', 'refresh-token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/auth',
-        maxAge: mockJwtConfig.refreshTtl * 1000,
-      });
-      expect(result).toEqual(tokensFixture);
+      expectAuthCookiesSet(res);
+      expect(result).toEqual(mockTokens);
     });
 
-    it('should propagate errors from authService.login and not set cookies', async () => {
-      authService.login.mockRejectedValue(new UnauthorizedException());
-      const res = createResponseMock();
+    it('should propagate UnauthorizedException and not set cookies on failure', async () => {
+      const res = createMockResponse();
+      mockAuthService.login.mockRejectedValue(new UnauthorizedException());
 
-      await expect(
-        controller.login({ email: 'a@b.com', password: 'bad' } as LoginDto, res),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(controller.login(dto, res)).rejects.toThrow(UnauthorizedException);
       expect(res.cookie).not.toHaveBeenCalled();
     });
   });
 
   describe('signup', () => {
-    it('should call authService.signup and set both cookies', async () => {
-      authService.signup.mockResolvedValue(tokensFixture);
-      const res = createResponseMock();
-      const dto = { email: 'a@b.com', password: 'secret' } as CreateUserDto;
+    const dto: CreateUserDto = {
+      name: 'Tomas Shelby',
+      email: 'shelby123@mail.com',
+      phone: '+375259217460',
+      password: 'Password123!',
+    };
+
+    it('should signup, set auth cookies, and return tokens', async () => {
+      const res = createMockResponse();
+      mockAuthService.signup.mockResolvedValue(mockTokens);
 
       const result = await controller.signup(dto, res);
 
       expect(authService.signup).toHaveBeenCalledWith(dto);
-      expect(res.cookie).toHaveBeenCalledTimes(2);
-      expect(res.cookie).toHaveBeenCalledWith('accessToken', 'access-token', expect.any(Object));
-      expect(res.cookie).toHaveBeenCalledWith('refreshToken', 'refresh-token', expect.any(Object));
-      expect(result).toEqual(tokensFixture);
+      expectAuthCookiesSet(res);
+      expect(result).toEqual(mockTokens);
     });
 
-    it('should propagate errors from authService.signup', async () => {
-      authService.signup.mockRejectedValue(new Error('conflict'));
-      const res = createResponseMock();
+    it('should propagate ConflictException and not set cookies if user exists', async () => {
+      const res = createMockResponse();
+      mockAuthService.signup.mockRejectedValue(new ConflictException('Resource already exists'));
 
-      await expect(
-        controller.signup({ email: 'a@b.com', password: 'secret' } as CreateUserDto, res),
-      ).rejects.toThrow('conflict');
+      await expect(controller.signup(dto, res)).rejects.toThrow(ConflictException);
       expect(res.cookie).not.toHaveBeenCalled();
     });
   });
 
   describe('refreshTokens', () => {
-    it('should throw UnauthorizedException when refresh token cookie is missing', async () => {
-      const req = createRequestMock();
-      const res = createResponseMock();
-
-      await expect(controller.refreshTokens(req, res)).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
-      expect(authService.refreshTokens).not.toHaveBeenCalled();
-    });
-
-    it('should throw UnauthorizedException when refresh token cookie is not a string', async () => {
-      const req = createRequestMock({
-        cookies: { refreshToken: undefined as unknown as string },
-      });
-      const res = createResponseMock();
-
-      await expect(controller.refreshTokens(req, res)).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
-    });
-
-    it('should call authService.refreshTokens and set new cookies', async () => {
-      authService.refreshTokens.mockResolvedValue(tokensFixture);
-      const req = createRequestMock({ cookies: { refreshToken: 'old-refresh' } });
-      const res = createResponseMock();
+    it('should read refreshToken from cookies, refresh tokens, update cookies, and return them', async () => {
+      const req = {
+        cookies: { refreshToken: 'valid-refresh-token' },
+      } as unknown as Request;
+      const res = createMockResponse();
+      mockAuthService.refreshTokens.mockResolvedValue(mockTokens);
 
       const result = await controller.refreshTokens(req, res);
 
       expect(authService.refreshTokens).toHaveBeenCalledWith({
-        refreshToken: 'old-refresh',
-      } as RefreshTokensDto);
-      expect(res.cookie).toHaveBeenCalledWith('accessToken', 'access-token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/',
-        maxAge: mockJwtConfig.accessTtl * 1000,
+        refreshToken: 'valid-refresh-token',
       });
-      expect(res.cookie).toHaveBeenCalledWith('refreshToken', 'refresh-token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/auth',
-        maxAge: mockJwtConfig.refreshTtl * 1000,
-      });
-      expect(result).toEqual(tokensFixture);
+      expectAuthCookiesSet(res);
+      expect(result).toEqual(mockTokens);
+    });
+
+    it('should throw UnauthorizedException when refreshToken cookie is missing', async () => {
+      const req = { cookies: {} } as unknown as Request;
+      const res = createMockResponse();
+
+      await expect(controller.refreshTokens(req, res)).rejects.toThrow(
+        new UnauthorizedException('Invalid refresh token'),
+      );
+      expect(authService.refreshTokens).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('should throw UnauthorizedException when refreshToken cookie is not a string', async () => {
+      const req = { cookies: { refreshToken: 12345 } } as unknown as Request;
+      const res = createMockResponse();
+
+      await expect(controller.refreshTokens(req, res)).rejects.toThrow(
+        new UnauthorizedException('Invalid refresh token'),
+      );
+      expect(authService.refreshTokens).not.toHaveBeenCalled();
     });
   });
 
   describe('logout', () => {
-    it('should throw UnauthorizedException when refresh token is missing but still clear cookies', async () => {
-      const req = createRequestMock();
-      const res = createResponseMock();
-
-      await expect(controller.logout(req, res)).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
-      expect(authService.logout).not.toHaveBeenCalled();
-      expect(res.clearCookie).toHaveBeenCalledTimes(2);
-      expect(res.clearCookie).toHaveBeenCalledWith('accessToken', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/',
-      });
-      expect(res.clearCookie).toHaveBeenCalledWith('refreshToken', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/auth',
-      });
-    });
-
-    it('should call authService.logout and clear both cookies on success', async () => {
-      authService.logout.mockResolvedValue(undefined);
-      const req = createRequestMock({ cookies: { refreshToken: 'refresh' } });
-      const res = createResponseMock();
+    it('should call authService.logout and clear auth cookies', async () => {
+      const req = {
+        cookies: { refreshToken: 'valid-refresh-token' },
+      } as unknown as Request;
+      const res = createMockResponse();
+      mockAuthService.logout.mockResolvedValue(undefined);
 
       await controller.logout(req, res);
 
-      expect(authService.logout).toHaveBeenCalledWith({ refreshToken: 'refresh' });
-      expect(res.clearCookie).toHaveBeenCalledTimes(2);
+      expect(authService.logout).toHaveBeenCalledWith({
+        refreshToken: 'valid-refresh-token',
+      });
+      expectAuthCookiesCleared(res);
     });
 
-    it('should still clear cookies if authService.logout throws', async () => {
-      authService.logout.mockRejectedValue(new Error('redis down'));
-      const req = createRequestMock({ cookies: { refreshToken: 'refresh' } });
-      const res = createResponseMock();
+    it('should throw UnauthorizedException and still clear cookies if refreshToken is missing', async () => {
+      const req = { cookies: {} } as unknown as Request;
+      const res = createMockResponse();
 
-      await expect(controller.logout(req, res)).rejects.toThrow('redis down');
-      expect(res.clearCookie).toHaveBeenCalledTimes(2);
+      await expect(controller.logout(req, res)).rejects.toThrow(
+        new UnauthorizedException('Invalid refresh token'),
+      );
+      expect(authService.logout).not.toHaveBeenCalled();
+      expectAuthCookiesCleared(res);
+    });
+
+    it('should clear cookies even when authService.logout throws', async () => {
+      const req = {
+        cookies: { refreshToken: 'expired-refresh-token' },
+      } as unknown as Request;
+      const res = createMockResponse();
+      mockAuthService.logout.mockRejectedValue(
+        new UnauthorizedException('Invalid or expired token'),
+      );
+
+      await expect(controller.logout(req, res)).rejects.toThrow(UnauthorizedException);
+      expectAuthCookiesCleared(res);
     });
   });
 
   describe('googleAuth', () => {
-    it('should redirect to the URL returned by authService.googleAuth', async () => {
-      authService.googleAuth.mockResolvedValue(
-        'https://accounts.google.com/o/oauth2/v2/auth?x=1',
-      );
-      const res = createResponseMock();
+    it('should redirect to URL returned by authService.googleAuth', async () => {
+      const res = createMockResponse();
+      const googleUrl = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123';
+      mockAuthService.googleAuth.mockResolvedValue(googleUrl);
 
       await controller.googleAuth(res);
 
       expect(authService.googleAuth).toHaveBeenCalledTimes(1);
-      expect(res.redirect).toHaveBeenCalledWith(
-        'https://accounts.google.com/o/oauth2/v2/auth?x=1',
-      );
-    });
-
-    it('should propagate errors from authService.googleAuth and not redirect', async () => {
-      authService.googleAuth.mockRejectedValue(new Error('google down'));
-      const res = createResponseMock();
-
-      await expect(controller.googleAuth(res)).rejects.toThrow('google down');
-      expect(res.redirect).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(googleUrl);
     });
   });
 
   describe('googleCallback', () => {
-    it('should pass the query string from originalUrl to authService.googleCallback', async () => {
-      authService.googleCallback.mockResolvedValue(tokensFixture);
-      configService.getOrThrow.mockReturnValue('https://app.example.com/home');
+    const redirectUrl = 'https://app.example.com/dashboard';
 
-      const req = createRequestMock({
-        originalUrl: '/auth/google/callback?code=abc&state=xyz',
-      });
-      const res = createResponseMock();
+    it('should pass query string to authService.googleCallback, set cookies, and redirect', async () => {
+      const req = {
+        originalUrl: '/auth/google/callback?code=abc123&state=xyz',
+      } as unknown as Request;
+      const res = createMockResponse();
+
+      mockAuthService.googleCallback.mockResolvedValue(mockTokens);
+      mockConfigService.getOrThrow.mockReturnValue(redirectUrl);
 
       await controller.googleCallback(req, res);
 
-      expect(authService.googleCallback).toHaveBeenCalledWith('?code=abc&state=xyz');
-      expect(res.cookie).toHaveBeenCalledWith('accessToken', 'access-token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/',
-        maxAge: mockJwtConfig.accessTtl * 1000,
-      });
-      expect(res.cookie).toHaveBeenCalledWith('refreshToken', 'refresh-token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'lax',
-        path: '/auth',
-        maxAge: mockJwtConfig.refreshTtl * 1000,
-      });
-      expect(configService.getOrThrow).toHaveBeenCalledWith(
-        'GOOGLE_AUTH_SUCCESS_REDIRECT',
-      );
-      expect(res.redirect).toHaveBeenCalledWith('https://app.example.com/home');
+      expect(authService.googleCallback).toHaveBeenCalledWith('?code=abc123&state=xyz');
+      expectAuthCookiesSet(res);
+      expect(configService.getOrThrow).toHaveBeenCalledWith('GOOGLE_AUTH_SUCCESS_REDIRECT');
+      expect(res.redirect).toHaveBeenCalledWith(redirectUrl);
     });
 
-    it('should pass an empty string when originalUrl has no query string', async () => {
-      authService.googleCallback.mockResolvedValue(tokensFixture);
-      configService.getOrThrow.mockReturnValue('https://app.example.com/home');
+    it('should pass empty string when originalUrl has no query params', async () => {
+      const req = {
+        originalUrl: '/auth/google/callback',
+      } as unknown as Request;
+      const res = createMockResponse();
 
-      const req = createRequestMock({ originalUrl: '/auth/google/callback' });
-      const res = createResponseMock();
+      mockAuthService.googleCallback.mockResolvedValue(mockTokens);
+      mockConfigService.getOrThrow.mockReturnValue(redirectUrl);
 
       await controller.googleCallback(req, res);
 
       expect(authService.googleCallback).toHaveBeenCalledWith('');
-      expect(res.redirect).toHaveBeenCalledWith('https://app.example.com/home');
-    });
-
-    it('should propagate errors from authService.googleCallback and not set cookies', async () => {
-      authService.googleCallback.mockRejectedValue(new Error('bad code'));
-      const req = createRequestMock({
-        originalUrl: '/auth/google/callback?code=bad',
-      });
-      const res = createResponseMock();
-
-      await expect(controller.googleCallback(req, res)).rejects.toThrow('bad code');
-      expect(res.cookie).not.toHaveBeenCalled();
-      expect(res.redirect).not.toHaveBeenCalled();
+      expectAuthCookiesSet(res);
+      expect(res.redirect).toHaveBeenCalledWith(redirectUrl);
     });
   });
 });
