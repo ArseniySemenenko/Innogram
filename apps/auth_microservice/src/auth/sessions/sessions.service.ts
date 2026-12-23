@@ -6,6 +6,7 @@ import { jwtConfig} from '../config/jwt.config.js';
 import type { ConfigType } from '@nestjs/config';
 import { RefreshTokensDto } from '../dto/refresh-tokens.dto.js';
 import { UnauthorizedException } from '@nestjs/common';
+import { ValidUserDto } from '../dto/valid-user.dto.js';
 
 export interface StoredSession{
     userId: string;
@@ -22,6 +23,20 @@ export class SessionsService {
         @Inject(jwtConfig.KEY)
         private readonly config: ConfigType<typeof jwtConfig>
     ) { }
+
+    async validateSession(accessToken: string): Promise<ValidUserDto> {
+        const payload = await this.tokens.verifyAccessToken(accessToken);
+        const storedSession: StoredSession | null = await this.getSession(payload.sid);
+
+        if (!storedSession || payload.sub !== storedSession.userId) {
+            throw new UnauthorizedException("Invalid access token");
+        }
+
+        return {
+            userId: storedSession.userId,
+            email: payload.email,
+        }
+    }
     
     async createSession(userId: string, email: string) {
         const now = Date.now().toString();
