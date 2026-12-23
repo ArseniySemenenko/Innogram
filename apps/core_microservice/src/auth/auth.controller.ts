@@ -10,6 +10,7 @@ import { RefreshTokensDto } from './dto/refresh-tokens.dto.js';
 import { ConfigService } from '@nestjs/config';
 import { ApiConflictResponse, ApiInternalServerErrorResponse, ApiOkResponse, ApiOperation, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { ValidateAccessTokenDto } from './dto/validate-access-token.dto.js';
+import { Public } from './decorators/public.decorator.js';
 
 @Controller('auth')
 export class AuthController {
@@ -21,6 +22,7 @@ export class AuthController {
     ) { }
 
 
+    @Public()
     @Post("/validate")
     async validateSession(@Body() dto: ValidateAccessTokenDto) {
         return this.authService.validateSession(dto);
@@ -40,6 +42,7 @@ export class AuthController {
             statusCode: 401
         }
     })
+    @Public()
     @Post("login")
     @HttpCode(HttpStatus.OK)
     async login(@Body() dto: LoginDto , @Res({passthrough: true}) res: Response) {
@@ -86,6 +89,7 @@ export class AuthController {
             statusCode: 401
         }
     })
+    @Public()
     @Post("signup")
     async signup(@Body() dto: CreateUserDto, @Res({ passthrough: true }) res: Response) {
         const tokens: TokensDto = await this.authService.signup(dto);
@@ -124,6 +128,7 @@ export class AuthController {
             statusCode: 401
         }
     })
+    @Public()
     @Post("refreshTokens")
     async refreshTokens(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
         const refreshToken: string = req.cookies?.["refreshToken"];
@@ -160,6 +165,7 @@ export class AuthController {
         }
     })
     @HttpCode(204)
+    @Public()
     @Post("logout")
     async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
         const refreshToken = req.cookies?.["refreshToken"];
@@ -186,6 +192,7 @@ export class AuthController {
     }
 
     @ApiOperation({ summary: "Start Google OAuth 2.0 auth" })
+    @Public()
     @Get("google")
     async googleAuth(@Res() res: Response) {
         const url = await this.authService.googleAuth();
@@ -200,6 +207,7 @@ export class AuthController {
         },
         description: "Google provider login error",
     })
+    @Public()
     @Get("/google/callback")
     async googleCallback(@Req() req: Request , @Res() res: Response) {
         const index = req.originalUrl.indexOf("?");

@@ -4,6 +4,8 @@ import { AuthController } from './auth.controller.js';
 import { HttpModule } from "@nestjs/axios";
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { jwtConfig } from './config/jwt.config.js';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthGuard } from './guards/auth.guard.js';
 
 @Module({
     imports: [
@@ -20,6 +22,10 @@ import { jwtConfig } from './config/jwt.config.js';
         ConfigModule.forFeature(jwtConfig)
     ],
   controllers: [AuthController],
-  providers: [AuthService],
+    providers: [AuthService,
+        {
+            provide: APP_GUARD, useClass: AuthGuard,
+        },
+    ],
 })
 export class AuthModule {}
