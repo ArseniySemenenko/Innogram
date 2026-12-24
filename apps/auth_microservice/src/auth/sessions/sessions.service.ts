@@ -60,7 +60,7 @@ export class SessionsService {
             return { accessToken, refreshToken }; //return new tokens to client
         }
 
-        return new UnauthorizedException("Invalid token");
+        throw new UnauthorizedException("Invalid token");
     }
 
     async removeSession(dto: RefreshTokensDto) {
@@ -72,7 +72,7 @@ export class SessionsService {
             return await this.redis.deleteValue(payload.sid);
         }
 
-        return new UnauthorizedException("Invalid token");
+        throw new UnauthorizedException("Invalid token");
     }
 
     async getSession(sid: string) {
