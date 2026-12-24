@@ -6,6 +6,6 @@ export class RefreshTokensDto{
     @ApiProperty({description: "Refresh token" , example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."})
     @IsNotEmpty({ message: "Refresh token cant be empty" })
     @IsString({ message: "Refresh token has to be string" })
-    @Transform(({value}) => value.trim())
+    @Transform(({ value }) => typeof value === "string" ? value.trim() : value)
     refreshToken!: string;
 }
