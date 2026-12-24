@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { TokensDto } from '../dto/tokens.dto.js';
 import { jwtConfig } from '../config/jwt.config.js';
 import type { ConfigType } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 
 interface JwtPayload{
     sub: string,
@@ -11,6 +12,7 @@ interface JwtPayload{
     iat?: number,
     exp?: number,
     sid: string, //redis identificator
+    jit?: string, //for refresh tokens
 };
 
 @Injectable()
@@ -24,7 +26,7 @@ export class TokensService {
     async generateTokens(id: string, email: string , sid: string): Promise<TokensDto>{
         const [accessToken, refreshToken] = await Promise.all([
             this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "access", sid: sid }, { secret: this.config.accessSecret, expiresIn: this.config.accessTtl }),
-            this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "refresh", sid: sid }, { secret: this.config.refreshSecret, expiresIn: this.config.refreshTtl })
+            this.jwtService.signAsync<JwtPayload>({ sub: id, email: email, type: "refresh", sid: sid, jit: randomUUID() }, { secret: this.config.refreshSecret, expiresIn: this.config.refreshTtl })
         ]);
 
         return { accessToken, refreshToken };
