@@ -22,12 +22,16 @@ export class SessionsService {
         @Inject(jwtConfig.KEY)
         private readonly config: ConfigType<typeof jwtConfig>
     ) { }
+
+    private hashToken(token: string) {
+        return createHash("sha256").update(token).digest("base64");
+    }
     
     async createSession(userId: string, email: string) {
         const now = Date.now().toString();
         const sid = randomUUID();
         const { accessToken, refreshToken } = await this.tokens.generateTokens(userId, email, sid);
-        const refreshTokenHash = createHash("sha256").update(refreshToken).digest('base64');
+        const refreshTokenHash = this.hashToken(refreshToken);
         
         const session: StoredSession = {
             userId: userId,
@@ -44,19 +48,20 @@ export class SessionsService {
 
     async refreshSession(dto: RefreshTokensDto) {
         const payload = await this.tokens.verifyRefreshToken(dto.refreshToken);
-        const storedSession: StoredSession | null = await this.getSession(payload.sid);
+        const storedSession = await this.getSession(payload.sid);
         if (!storedSession) throw new UnauthorizedException("Invalid token");
         
-        if (await this.compareTokens(dto.refreshToken, storedSession.refreshTokenHash)) {
-            const { accessToken, refreshToken } = await this.tokens.generateTokens(storedSession.userId, payload.email, payload.sid);
+        if (this.compareTokens(dto.refreshToken, storedSession.session.refreshTokenHash)) {
+            const { accessToken, refreshToken } = await this.tokens.generateTokens(storedSession.session.userId, payload.email, payload.sid);
 
             const newSession: StoredSession = {
-                ...storedSession,
-                refreshTokenHash: await createHash("sha256").update(refreshToken).digest("base64"),
+                ...storedSession.session,
+                refreshTokenHash: this.hashToken(refreshToken),
                 updatedAt: Date.now().toString(),
             }
 
-            await this.redis.setValue(payload.sid, JSON.stringify(newSession), this.config.refreshTtl);
+            const result = await this.redis.compareAndSet(payload.sid, storedSession.raw, JSON.stringify(newSession), this.config.refreshTtl);
+            if (!result) throw new UnauthorizedException("Invalid token");
             return { accessToken, refreshToken }; //return new tokens to client
         }
 
@@ -65,11 +70,13 @@ export class SessionsService {
 
     async removeSession(dto: RefreshTokensDto) {
         const payload = await this.tokens.verifyRefreshToken(dto.refreshToken);
-        const storedSession: StoredSession | null = await this.getSession(payload.sid);
+        const storedSession = await this.getSession(payload.sid);
         if (!storedSession) throw new UnauthorizedException("Invalid token");
         
-        if (await this.compareTokens(dto.refreshToken, storedSession.refreshTokenHash)) {
-            return await this.redis.deleteValue(payload.sid);
+        if (this.compareTokens(dto.refreshToken, storedSession.session.refreshTokenHash)) {
+            const result = await this.redis.compareAndDelete(payload.sid, storedSession.raw);
+            if (!result) throw new UnauthorizedException("Invalid token");
+            return result;
         }
 
         throw new UnauthorizedException("Invalid token");
@@ -79,15 +86,17 @@ export class SessionsService {
         const raw = await this.redis.getValue(sid);
         if (!raw) return null;
         try {
-            return JSON.parse(raw) as StoredSession;
+            return { session: JSON.parse(raw) as StoredSession  , raw};
         } catch {
             return null;
         }
     }
 
-    async compareTokens(rawToken: string, storedTokenHash: string) {
-        const incomingTokenHashBuf = Buffer.from(createHash("sha256").update(rawToken).digest("base64")); 
+    compareTokens(rawToken: string, storedTokenHash: string) {
+        const incomingTokenHashBuf = Buffer.from(this.hashToken(rawToken)); 
         const storedTokenBuf = Buffer.from(storedTokenHash);
+
+        if (incomingTokenHashBuf.length !== storedTokenBuf.length) return false;
        
         return timingSafeEqual(incomingTokenHashBuf, storedTokenBuf); 
     }
