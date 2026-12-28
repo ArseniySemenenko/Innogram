@@ -1,164 +1,223 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Test, TestingModule } from '@nestjs/testing';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import type { ConfigType } from '@nestjs/config';
+
+// Hoisted JWT config mock. Includes secret fields so the object
+// structurally matches ConfigType<typeof jwtConfig> (JwtConfig).
+const { mockJwtConfig } = vi.hoisted(() => ({
+  mockJwtConfig: {
+    accessTtl: 900,          // 15 min in seconds
+    refreshTtl: 2592000,     // 30 days in seconds
+    accessSecret: 'access-secret-test',
+    refreshSecret: 'refresh-secret-test',
+  },
+}));
+
+// Mock the jwtConfig provider so @Inject(jwtConfig.KEY) has a token.
+vi.mock('../config/jwt.config.js', () => ({
+  jwtConfig: {
+    KEY: Symbol('jwtConfig'),
+  },
+}));
+
 import { TokensService } from './tokens.service.js';
-import { jwtConfig } from '../config/jwt.config.js';
+import { JwtService } from '@nestjs/jwt';
 
 describe('TokensService', () => {
   let service: TokensService;
-  let jwtService: JwtService;
-
-  const mockJwtService = {
-    signAsync: vi.fn(),
-    verifyAsync: vi.fn(),
+  let jwtService: {
+    signAsync: ReturnType<typeof vi.fn>;
+    verifyAsync: ReturnType<typeof vi.fn>;
   };
 
-  const mockJwtConfig = {
-    accessSecret: 'test-access-secret',
-    refreshSecret: 'test-refresh-secret',
-    accessTtl: 900,
-    refreshTtl: 604800,
-  };
+  beforeEach(() => {
+    jwtService = {
+      signAsync: vi.fn(),
+      verifyAsync: vi.fn(),
+    };
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        TokensService,
-        {
-          provide: JwtService,
-          useValue: mockJwtService,
-        },
-        {
-          provide: jwtConfig.KEY,
-          useValue: mockJwtConfig,
-        },
-      ],
-    }).compile();
-
-    service = module.get<TokensService>(TokensService);
-    jwtService = module.get<JwtService>(JwtService);
-  });
-
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+    service = new TokensService(
+      jwtService as unknown as JwtService,
+      mockJwtConfig as unknown as ConfigType<
+        typeof import('../config/jwt.config.js').jwtConfig
+      >,
+    );
   });
 
   describe('generateTokens', () => {
-    const userId = 'user-uuid-123';
-    const email = 'shelby123@mail.com';
-    const sid = 'session-uuid-456';
+    it('should sign access and refresh tokens with correct payloads and options', async () => {
+      jwtService.signAsync
+        .mockResolvedValueOnce('access-token')
+        .mockResolvedValueOnce('refresh-token');
 
-    it('should sign access and refresh tokens with sub, email, type, sid, secrets, and TTLs', async () => {
-      mockJwtService.signAsync
-        .mockResolvedValueOnce('signed-access-token')
-        .mockResolvedValueOnce('signed-refresh-token');
-
-      const result = await service.generateTokens(userId, email, sid);
+      const result = await service.generateTokens('user-id', 'a@b.com', 'sid-1');
 
       expect(jwtService.signAsync).toHaveBeenCalledTimes(2);
-      expect(jwtService.signAsync).toHaveBeenNthCalledWith(
-        1,
-        { sub: userId, email, type: 'access', sid },
-        { secret: mockJwtConfig.accessSecret, expiresIn: mockJwtConfig.accessTtl },
-      );
-      expect(jwtService.signAsync).toHaveBeenNthCalledWith(
-        2,
-        { sub: userId, email, type: 'refresh', sid },
-        { secret: mockJwtConfig.refreshSecret, expiresIn: mockJwtConfig.refreshTtl },
-      );
+
+      // Access token payload and options
+      const accessCall = jwtService.signAsync.mock.calls[0]!;
+      const [accessPayload, accessOptions] = accessCall;
+      expect(accessPayload).toMatchObject({
+        sub: 'user-id',
+        email: 'a@b.com',
+        type: 'access',
+        sid: 'sid-1',
+      });
+      expect(accessPayload.jit).toBeUndefined();
+      expect(accessOptions).toEqual({
+        secret: mockJwtConfig.accessSecret,
+        expiresIn: mockJwtConfig.accessTtl,
+      });
+
+      // Refresh token payload and options
+      const refreshCall = jwtService.signAsync.mock.calls[1]!;
+      const [refreshPayload, refreshOptions] = refreshCall;
+      expect(refreshPayload).toMatchObject({
+        sub: 'user-id',
+        email: 'a@b.com',
+        type: 'refresh',
+        sid: 'sid-1',
+      });
+      // jit is generated per refresh token via randomUUID()
+      expect(typeof refreshPayload.jit).toBe('string');
+      expect(refreshPayload.jit.length).toBeGreaterThan(0);
+      expect(refreshOptions).toEqual({
+        secret: mockJwtConfig.refreshSecret,
+        expiresIn: mockJwtConfig.refreshTtl,
+      });
+
       expect(result).toEqual({
-        accessToken: 'signed-access-token',
-        refreshToken: 'signed-refresh-token',
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
       });
     });
 
-    it('should propagate errors if signing fails', async () => {
-      const signError = new Error('Signing failed');
-      mockJwtService.signAsync.mockRejectedValueOnce(signError);
+    it('should generate a different jit for each refresh token', async () => {
+      jwtService.signAsync.mockResolvedValue('token');
 
-      await expect(service.generateTokens(userId, email, sid)).rejects.toThrow(signError);
+      await service.generateTokens('user-id', 'a@b.com', 'sid-1');
+      await service.generateTokens('user-id', 'a@b.com', 'sid-1');
+
+      const firstJit = jwtService.signAsync.mock.calls[1]![0].jit;
+      const secondJit = jwtService.signAsync.mock.calls[3]![0].jit;
+
+      expect(firstJit).not.toBe(secondJit);
+    });
+
+    it('should propagate errors from jwtService.signAsync', async () => {
+      jwtService.signAsync.mockRejectedValue(new Error('sign failed'));
+
+      await expect(
+        service.generateTokens('user-id', 'a@b.com', 'sid-1'),
+      ).rejects.toThrow('sign failed');
     });
   });
 
   describe('verifyAccessToken', () => {
-    const validAccessPayload = {
-      sub: 'user-uuid-123',
-      email: 'shelby123@mail.com',
-      type: 'access' as const,
-      sid: 'session-uuid-456',
-    };
+    it('should verify the token with the access secret and return the payload', async () => {
+      const payload = {
+        sub: 'user-id',
+        email: 'a@b.com',
+        type: 'access',
+        sid: 'sid-1',
+      };
+      jwtService.verifyAsync.mockResolvedValue(payload);
 
-    it('should return payload when access token is valid', async () => {
-      mockJwtService.verifyAsync.mockResolvedValue(validAccessPayload);
+      const result = await service.verifyAccessToken('token');
 
-      const result = await service.verifyAccessToken('valid-access-token');
-
-      expect(jwtService.verifyAsync).toHaveBeenCalledWith('valid-access-token', {
+      expect(jwtService.verifyAsync).toHaveBeenCalledWith('token', {
         secret: mockJwtConfig.accessSecret,
       });
-      expect(result).toEqual(validAccessPayload);
+      expect(result).toBe(payload);
     });
 
-    it('should throw UnauthorizedException when token type is refresh instead of access', async () => {
-      mockJwtService.verifyAsync.mockResolvedValue({
-        ...validAccessPayload,
+    it('should throw UnauthorizedException when token type is not "access"', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-id',
+        email: 'a@b.com',
         type: 'refresh',
+        sid: 'sid-1',
       });
 
-      await expect(service.verifyAccessToken('refresh-token-passed-as-access')).rejects.toThrow(
-        new UnauthorizedException('Invalid or expired token'),
+      await expect(service.verifyAccessToken('token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await expect(service.verifyAccessToken('token')).rejects.toThrow(
+        'Invalid or expired token',
       );
     });
 
-    it('should throw UnauthorizedException when jwtService.verifyAsync rejects', async () => {
-      mockJwtService.verifyAsync.mockRejectedValue(new Error('jwt expired'));
+    it('should throw UnauthorizedException when sid is missing', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-id',
+        email: 'a@b.com',
+        type: 'access',
+      });
 
-      await expect(service.verifyAccessToken('expired-token')).rejects.toThrow(
-        new UnauthorizedException('Invalid or expired token'),
+      await expect(service.verifyAccessToken('token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('should throw UnauthorizedException when verifyAsync rejects', async () => {
+      jwtService.verifyAsync.mockRejectedValue(new Error('invalid signature'));
+
+      await expect(service.verifyAccessToken('token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
       );
     });
   });
 
   describe('verifyRefreshToken', () => {
-    const validRefreshPayload = {
-      sub: 'user-uuid-123',
-      email: 'shelby123@mail.com',
-      type: 'refresh' as const,
-      sid: 'session-uuid-456',
-    };
+    it('should verify the token with the refresh secret and return the payload', async () => {
+      const payload = {
+        sub: 'user-id',
+        email: 'a@b.com',
+        type: 'refresh',
+        sid: 'sid-1',
+        jit: 'some-uuid',
+      };
+      jwtService.verifyAsync.mockResolvedValue(payload);
 
-    it('should return payload when refresh token is valid', async () => {
-      mockJwtService.verifyAsync.mockResolvedValue(validRefreshPayload);
+      const result = await service.verifyRefreshToken('token');
 
-      const result = await service.verifyRefreshToken('valid-refresh-token');
-
-      expect(jwtService.verifyAsync).toHaveBeenCalledWith('valid-refresh-token', {
+      expect(jwtService.verifyAsync).toHaveBeenCalledWith('token', {
         secret: mockJwtConfig.refreshSecret,
       });
-      expect(result).toEqual(validRefreshPayload);
+      expect(result).toBe(payload);
     });
 
-    it('should throw UnauthorizedException when token type is access instead of refresh', async () => {
-      mockJwtService.verifyAsync.mockResolvedValue({
-        ...validRefreshPayload,
+    it('should throw UnauthorizedException when token type is not "refresh"', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-id',
+        email: 'a@b.com',
         type: 'access',
+        sid: 'sid-1',
       });
 
-      await expect(service.verifyRefreshToken('access-token-passed-as-refresh')).rejects.toThrow(
-        new UnauthorizedException('Invalid or expired token'),
+      await expect(service.verifyRefreshToken('token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
       );
     });
 
-    it('should throw UnauthorizedException when jwtService.verifyAsync rejects', async () => {
-      mockJwtService.verifyAsync.mockRejectedValue(new Error('invalid signature'));
+    it('should throw UnauthorizedException when sid is missing', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-id',
+        email: 'a@b.com',
+        type: 'refresh',
+        jit: 'some-uuid',
+      });
 
-      await expect(service.verifyRefreshToken('tampered-token')).rejects.toThrow(
-        new UnauthorizedException('Invalid or expired token'),
+      await expect(service.verifyRefreshToken('token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('should throw UnauthorizedException when verifyAsync rejects', async () => {
+      jwtService.verifyAsync.mockRejectedValue(new Error('expired'));
+
+      await expect(service.verifyRefreshToken('token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
       );
     });
   });
