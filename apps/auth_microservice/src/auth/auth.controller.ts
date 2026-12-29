@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import type { ConfigType } from '@nestjs/config';
 import type { Response , Request } from 'express';
 import { jwtConfig } from './config/jwt.config.js';
+import { OauthGoogleService } from './oauth-google/oauth-google.service.js';
 
 @Controller('auth')
 export class AuthController {
@@ -19,6 +20,7 @@ export class AuthController {
         private readonly configService: ConfigService,
         @Inject(jwtConfig.KEY)
         private readonly config: ConfigType<typeof jwtConfig>,
+        private readonly oauthGoogle: OauthGoogleService,
     ) { }
 
     @ApiOperation({ summary: "Login by email and password" })
@@ -198,7 +200,7 @@ export class AuthController {
     @Get('google/callback')
     async googleAuthCallback(@Req() req: Request , @Res() res: Response) {
         const user = req.user as GoogleUserDto;
-        const tokens = await this.authService.googleLogin(user);
+        const tokens = await this.oauthGoogle.googleLogin(user);
 
         res.cookie("accessToken", tokens.accessToken, {
                  httpOnly: true,

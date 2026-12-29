@@ -11,10 +11,11 @@ import { SessionsService } from './sessions/sessions.service.js';
 import { PassportModule } from "@nestjs/passport";
 import { GoogleStrategy } from "./config/strategy/google.strategy.js";
 import { GoogleAuthGuard } from "./guards/google-auth.guard.js";
+import { OauthGoogleModule } from './oauth-google/oauth-google.module.js';
 
 @Module({
     imports: [UsersModule, PrismaModule, JwtModule.register({}),
-        ConfigModule.forFeature(jwtConfig), PassportModule
+        ConfigModule.forFeature(jwtConfig), PassportModule, OauthGoogleModule
     ],
   controllers: [AuthController],
   providers: [AuthService, TokensService, SessionsService, GoogleStrategy, GoogleAuthGuard],
