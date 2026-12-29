@@ -2,9 +2,8 @@ node_modules
 .git
 .github
 .turbo
+.env
 dist
 *.md
 !README.md
-.env
-.env.*
 **/src/generated

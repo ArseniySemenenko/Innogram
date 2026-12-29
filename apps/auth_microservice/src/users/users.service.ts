@@ -22,7 +22,7 @@ export class UsersService {
         phone: normalizedPhone,
         passwordHash: passwordHash,
       },
-      select: UsersSelect,
+      select: UsersSelect, //with phone
     });
   }
 

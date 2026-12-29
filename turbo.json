@@ -1,5 +1,10 @@
 {
     "$schema": "https://turbo.build/schema.json",
+    "globalEnv": [
+        "AUTH_MICROSERVICE_DATABASE_URL",
+        "CORE_MICROSERVICE_DATABASE_URL",
+        "NOTIFICATIONS_CONSUMER_DATABASE_URL"
+    ],
     "tasks": {
         "db:generate": {
             "cache": false

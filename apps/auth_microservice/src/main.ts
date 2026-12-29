@@ -4,9 +4,12 @@ import { ValidationPipe } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { ExceptionsFilter } from "./common/exceptions.filter.js";
 import { WINSTON_MODULE_NEST_PROVIDER } from "nest-winston";
+import cookieParser from 'cookie-parser';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+    const app = await NestFactory.create(AppModule);
+
+    app.use(cookieParser());
 
   app.enableCors({
     origin: (process.env.AUTH_CORS || "").split(",").map(o => o.trim()).filter(Boolean),

@@ -59,4 +59,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy{
             return false;
         }
     }
+
+    async getAndDel(key: string) {
+        return this.client.getdel(key);
+    }
 }
