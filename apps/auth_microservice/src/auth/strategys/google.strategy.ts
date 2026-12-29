@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PassportStrategy } from "@nestjs/passport";
 import { Profile, Strategy } from "passport-google-oauth20";
-import { OauthGoogleService } from "../../oauth-google/oauth-google.service.js";
+import { OauthGoogleService } from "../oauth-google/oauth-google.service.js";
 
 @Injectable()
 export class GoogleStrategy extends PassportStrategy(Strategy, "Google") {
@@ -15,6 +15,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, "Google") {
             clientSecret: configService.getOrThrow<string>("GOOGLE_CLIENT_SECRET"),
             callbackURL: configService.getOrThrow<string>("GOOGLE_CALLBACK_URL"),
             scope: ['email', 'profile'],
+            state: false,
         })
     }
 
